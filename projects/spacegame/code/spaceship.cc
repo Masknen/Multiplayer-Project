@@ -115,7 +115,7 @@ SpaceShip::CheckCollisions()
         Physics::RaycastPayload payload = Physics::Raycast(position, dir, len);
 
         // debug draw collision rays
-        // Debug::DrawLine(pos, pos + dir * len, 1.0f, glm::vec4(0, 1, 0, 1), glm::vec4(0, 1, 0, 1), Debug::RenderMode::AlwaysOnTop);
+        //ebug::DrawLine(pos, pos + dir * len, 1.0f, glm::vec4(0, 1, 0, 1), glm::vec4(0, 1, 0, 1), Debug::RenderMode::AlwaysOnTop);
 
         if (payload.hit)
         {
@@ -124,5 +124,8 @@ SpaceShip::CheckCollisions()
         }
     }
     return hit;
+}
+SpaceId ShipManager::CreateShip() {
+    return SpaceId::Invalid();
 }
 }

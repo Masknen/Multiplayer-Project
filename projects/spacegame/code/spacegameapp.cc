@@ -20,6 +20,7 @@
 #include "render/physics.h"
 #include <chrono>
 #include "spaceship.h"
+#include "protocol.h"
 
 using namespace Display;
 using namespace Render;
@@ -33,6 +34,16 @@ namespace Game
 SpaceGameApp::SpaceGameApp()
 {
     // empty
+
+    Protocol::PositionData posData = { 5, vec3(), {0,190,0}, vec3(), {0,0,8,0}};
+
+    Protocol::Message msg = Protocol::CreateMessage(posData, Protocol::ShipPosition);
+
+    auto packet = Protocol::CreateENetPacket(msg);
+
+    Protocol::DecodeMessage(packet);
+
+    int Break;
 }
 
 //------------------------------------------------------------------------------
@@ -84,7 +95,20 @@ SpaceGameApp::Run()
     Camera* cam = CameraManager::GetCamera(CAMERA_MAIN);
     cam->projection = projection;
 
-    // load all resources
+    // Setup skybox -----------------------------------------------------------
+    std::vector<const char*> skybox
+    {
+        "assets/space/bg.png",
+        "assets/space/bg.png",
+        "assets/space/bg.png",
+        "assets/space/bg.png",
+        "assets/space/bg.png",
+        "assets/space/bg.png"
+    };
+    TextureResourceId skyboxId = TextureResource::LoadCubemap("skybox", skybox, true);
+    RenderDevice::SetSkybox(skyboxId);
+
+    // load all resources -----------------------------------------------------
     ModelId models[6] = {
         LoadModel("assets/space/Asteroid_1.glb"),
         LoadModel("assets/space/Asteroid_2.glb"),
@@ -104,7 +128,7 @@ SpaceGameApp::Run()
 
     std::vector<std::tuple<ModelId, Physics::ColliderId, glm::mat4>> asteroids;
     
-    // Setup asteroids near
+    // Setup asteroids near ---------------------------------------------------
     for (int i = 0; i < 100; i++)
     {
         std::tuple<ModelId, Physics::ColliderId, glm::mat4> asteroid;
@@ -144,24 +168,9 @@ SpaceGameApp::Run()
         asteroids.push_back(asteroid);
     }
 
-    // Setup skybox
-    std::vector<const char*> skybox
-    {
-        "assets/space/bg.png",
-        "assets/space/bg.png",
-        "assets/space/bg.png",
-        "assets/space/bg.png",
-        "assets/space/bg.png",
-        "assets/space/bg.png"
-    };
-    TextureResourceId skyboxId = TextureResource::LoadCubemap("skybox", skybox, true);
-    RenderDevice::SetSkybox(skyboxId);
-    
-    Input::Keyboard* kbd = Input::GetDefaultKeyboard();
-
+    // Setup lights ----------------------------------------------------------
     const int numLights = 40;
     Render::PointLightId lights[numLights];
-    // Setup lights
     for (int i = 0; i < numLights; i++)
     {
         glm::vec3 translation = glm::vec3(
@@ -177,13 +186,16 @@ SpaceGameApp::Run()
         lights[i] = Render::LightServer::CreatePointLight(translation, color, Core::RandomFloat() * 4.0f, 1.0f + (15 + Core::RandomFloat() * 10.0f));
     }
 
+    // Setup spaceship --------------------------------------------------------
     SpaceShip ship;
     ship.model = LoadModel("assets/space/spaceship.glb");
+    
+    Input::Keyboard* kbd = Input::GetDefaultKeyboard();
 
     std::clock_t c_start = std::clock();
     double dt = 0.01667f;
 
-    // game loop
+    // game loop --------------------------------------------------------------
     while (this->window->IsOpen())
 	{
         auto timeStart = std::chrono::steady_clock::now();
@@ -201,9 +213,6 @@ SpaceGameApp::Run()
 
         ship.Update(dt);
         ship.CheckCollisions();
-
-        // Draw some debug text
-        Debug::DrawDebugText("FOOBAR", glm::vec3(0), {1,0,0,1});
 
         // Store all drawcalls in the render device
         for (auto const& asteroid : asteroids)
