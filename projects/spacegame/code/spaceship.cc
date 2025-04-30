@@ -35,97 +35,247 @@ SpaceShip::SpaceShip()
     };
     this->particleEmitterRight = new ParticleEmitter(numParticles);
     this->particleEmitterRight->data = this->particleEmitterLeft->data;
-
-    ParticleSystem::Instance()->AddEmitter(this->particleEmitterLeft);
-    ParticleSystem::Instance()->AddEmitter(this->particleEmitterRight);
 }
 
-void
-SpaceShip::Update(float dt)
+/*
+-------------------------------------------------------------------------------------------------------------
+*/
+
+struct State {
+    const glm::vec3 colliderEndPoints[8] = {
+        glm::vec3(-1.10657, -0.480347, -0.346542),  // right wing
+        glm::vec3(1.10657, -0.480347, -0.346542),  // left wing
+        glm::vec3(-0.342382, 0.25109, -0.010299),   // right top
+        glm::vec3(0.342382, 0.25109, -0.010299),   // left top
+        glm::vec3(-0.285614, -0.10917, 0.869609), // right front
+        glm::vec3(0.285614, -0.10917, 0.869609), // left front
+        glm::vec3(-0.279064, -0.10917, -0.98846),   // right back
+        glm::vec3(0.279064, -0.10917, -0.98846)   // right back
+    };
+
+    SpaceId shipForInput = SpaceId::Invalid();
+    Camera* cam = nullptr;
+    Input::Keyboard* kbd = nullptr;
+
+    Util::IdPool<SpaceId> spaceShipIds;
+    std::vector<SpaceShip> spaceShips;
+    std::unordered_map<uint32, SpaceId> physicsIdToSpaceId;
+
+
+    // - Bullet -------------------------------------------------------------------------------------------
+    const float velocity = 25.0f;
+    ModelId bulletModel;
+    std::vector<Bullet> projectiles;
+};
+
+static State state;
+
+void ShipManager::Create() 
 {
-    Mouse* mouse = Input::GetDefaultMouse();
-    Keyboard* kbd = Input::GetDefaultKeyboard();
+    state.cam = CameraManager::GetCamera(CAMERA_MAIN);
+    state.kbd = Input::GetDefaultKeyboard();
+    state.spaceShips.resize(10);
 
-    Camera* cam = CameraManager::GetCamera(CAMERA_MAIN);
 
-    if (kbd->held[Key::W])
-    {
-        if (kbd->held[Key::Shift])
-            this->currentSpeed = mix(this->currentSpeed, this->boostSpeed, std::min(1.0f, dt * 30.0f));
-        else
-            this->currentSpeed = mix(this->currentSpeed, this->normalSpeed, std::min(1.0f, dt * 90.0f));
-    }
-    else
-    {
-        this->currentSpeed = 0;
-    }
-    vec3 desiredVelocity = vec3(0, 0, this->currentSpeed);
-    desiredVelocity = this->transform * vec4(desiredVelocity, 0.0f);
-
-    this->linearVelocity = mix(this->linearVelocity, desiredVelocity, dt * accelerationFactor);
-
-    float rotX = kbd->held[Key::Left] ? 1.0f : kbd->held[Key::Right] ? -1.0f : 0.0f;
-    float rotY = kbd->held[Key::Up] ? -1.0f : kbd->held[Key::Down] ? 1.0f : 0.0f;
-    float rotZ = kbd->held[Key::A] ? -1.0f : kbd->held[Key::D] ? 1.0f : 0.0f;
-
-    this->position += this->linearVelocity * dt * 10.0f;
-
-    const float rotationSpeed = 1.8f * dt;
-    rotXSmooth = mix(rotXSmooth, rotX * rotationSpeed, dt * cameraSmoothFactor);
-    rotYSmooth = mix(rotYSmooth, rotY * rotationSpeed, dt * cameraSmoothFactor);
-    rotZSmooth = mix(rotZSmooth, rotZ * rotationSpeed, dt * cameraSmoothFactor);
-    quat localOrientation = quat(vec3(-rotYSmooth, rotXSmooth, rotZSmooth));
-    this->orientation = this->orientation * localOrientation;
-    this->rotationZ -= rotXSmooth;
-    this->rotationZ = clamp(this->rotationZ, -45.0f, 45.0f);
-    mat4 T = translate(this->position) * (mat4)this->orientation;
-    this->transform = T * (mat4)quat(vec3(0, 0, rotationZ));
-    this->rotationZ = mix(this->rotationZ, 0.0f, dt * cameraSmoothFactor);
-
-    // update camera view transform
-    vec3 desiredCamPos = this->position + vec3(this->transform * vec4(0, camOffsetY, -4.0f, 0));
-    this->camPos = mix(this->camPos, desiredCamPos, dt * cameraSmoothFactor);
-    cam->view = lookAt(this->camPos, this->camPos + vec3(this->transform[2]), vec3(this->transform[1]));
-
-    const float thrusterPosOffset = 0.365f;
-    this->particleEmitterLeft->data.origin = glm::vec4(vec3(this->position + (vec3(this->transform[0]) * -thrusterPosOffset)) + (vec3(this->transform[2]) * emitterOffset), 1);
-    this->particleEmitterLeft->data.dir = glm::vec4(glm::vec3(-this->transform[2]), 0);
-    this->particleEmitterRight->data.origin = glm::vec4(vec3(this->position + (vec3(this->transform[0]) * thrusterPosOffset)) + (vec3(this->transform[2]) * emitterOffset), 1);
-    this->particleEmitterRight->data.dir = glm::vec4(glm::vec3(-this->transform[2]), 0);
-    
-    float t = (currentSpeed / this->normalSpeed);
-    this->particleEmitterLeft->data.startSpeed = 1.2 + (3.0f * t);
-    this->particleEmitterLeft->data.endSpeed = 0.0f  + (3.0f * t);
-    this->particleEmitterRight->data.startSpeed = 1.2 + (3.0f * t);
-    this->particleEmitterRight->data.endSpeed = 0.0f + (3.0f * t);
-    //this->particleEmitter->data.decayTime = 0.16f;//+ (0.01f  * t);
-    //this->particleEmitter->data.randomTimeOffsetDist = 0.06f;/// +(0.01f * t);
+    // - Bullet -------------------------------------------------------------------------------------------
+    state.bulletModel = LoadModel("assets/space/bullet.glb");
+    state.projectiles.resize(1000);
 }
-
-bool
-SpaceShip::CheckCollisions()
+void ShipManager::Update(float dt)
 {
-    glm::mat4 rotation = (glm::mat4)orientation;
-    bool hit = false;
-    for (int i = 0; i < 8; i++)
+    state.spaceShips[state.shipForInput.index].forward = state.kbd->held[Key::W] ? state.kbd->held[Key::Shift] ? 2 : 1 : 0;
+    state.spaceShips[state.shipForInput.index].roll = state.kbd->held[Key::A] ? -1 : state.kbd->held[Key::D] ? 1 : 0;
+    state.spaceShips[state.shipForInput.index].pitch = state.kbd->held[Key::Up] ? -1 : state.kbd->held[Key::Down] ? 1 : 0;
+    state.spaceShips[state.shipForInput.index].yaw = state.kbd->held[Key::Right] ? -1 : state.kbd->held[Key::Left] ? 1 : 0;
+
+    if (state.kbd->pressed[Key::Space]) 
+         ShootBullet(state.spaceShips[state.shipForInput.index]);
+
+    for (auto& ship : state.spaceShips)
     {
-        glm::vec3 pos = position;
-        glm::vec3 dir = rotation * glm::vec4(glm::normalize(colliderEndPoints[i]), 0.0f);
-        float len = glm::length(colliderEndPoints[i]);
-        Physics::RaycastPayload payload = Physics::Raycast(position, dir, len);
+        if (!ship.active) continue;
 
-        // debug draw collision rays
-        //ebug::DrawLine(pos, pos + dir * len, 1.0f, glm::vec4(0, 1, 0, 1), glm::vec4(0, 1, 0, 1), Debug::RenderMode::AlwaysOnTop);
-
-        if (payload.hit)
+        if (ship.forward == 1)
         {
-            Debug::DrawDebugText("HIT", payload.hitPoint, glm::vec4(1, 1, 1, 1));
-            hit = true;
+            ship.currentSpeed = mix(ship.currentSpeed, ship.normalSpeed, std::min(1.0f, dt * 90.0f));
+        }
+        else if (ship.forward == 2) 
+        {
+            ship.currentSpeed = mix(ship.currentSpeed, ship.boostSpeed, std::min(1.0f, dt * 30.0f));
+        }
+        else
+        {
+            ship.currentSpeed = 0;
+        }
+        vec3 desiredVelocity = vec3(0, 0, ship.currentSpeed);
+        desiredVelocity = ship.transform * vec4(desiredVelocity, 0.0f);
+
+        ship.linearVelocity = mix(ship.linearVelocity, desiredVelocity, dt * ship.accelerationFactor);
+
+        float rotX = ship.yaw;
+        float rotY = ship.pitch;
+        float rotZ = ship.roll;
+
+        ship.position += ship.linearVelocity * dt * 10.0f;
+
+        const float rotationSpeed = 1.8f * dt;
+        ship.rotXSmooth = mix(ship.rotXSmooth, rotX * rotationSpeed, dt * ship.cameraSmoothFactor);
+        ship.rotYSmooth = mix(ship.rotYSmooth, rotY * rotationSpeed, dt * ship.cameraSmoothFactor);
+        ship.rotZSmooth = mix(ship.rotZSmooth, rotZ * rotationSpeed, dt * ship.cameraSmoothFactor);
+
+        quat localOrientation = quat(vec3(-ship.rotYSmooth, ship.rotXSmooth, ship.rotZSmooth));
+
+        ship.orientation = ship.orientation * localOrientation;
+        ship.rotationZ -= ship.rotXSmooth;
+        ship.rotationZ = clamp(ship.rotationZ, -45.0f, 45.0f);
+
+        mat4 T = translate(ship.position) * (mat4)ship.orientation;
+        ship.transform = T * (mat4)quat(vec3(0, 0, ship.rotationZ));
+        ship.rotationZ = mix(ship.rotationZ, 0.0f, dt * ship.cameraSmoothFactor);
+
+        // update camera view transform
+        vec3 desiredCamPos = ship.position + vec3(ship.transform * vec4(0, ship.camOffsetY, -4.0f, 0));
+        ship.camPos = mix(ship.camPos, desiredCamPos, dt * ship.cameraSmoothFactor);
+
+        const float thrusterPosOffset = 0.365f;
+        ship.particleEmitterLeft->data.origin = glm::vec4(vec3(ship.position + (vec3(ship.transform[0]) * -thrusterPosOffset)) + (vec3(ship.transform[2]) * ship.emitterOffset), 1);
+        ship.particleEmitterLeft->data.dir = glm::vec4(glm::vec3(-ship.transform[2]), 0);
+        ship.particleEmitterRight->data.origin = glm::vec4(vec3(ship.position + (vec3(ship.transform[0]) * thrusterPosOffset)) + (vec3(ship.transform[2]) * ship.emitterOffset), 1);
+        ship.particleEmitterRight->data.dir = glm::vec4(glm::vec3(-ship.transform[2]), 0);
+    
+        float t = (ship.currentSpeed / ship.normalSpeed);
+        ship.particleEmitterLeft->data.startSpeed = 1.2 + (3.0f * t);
+        ship.particleEmitterLeft->data.endSpeed = 0.0f  + (3.0f * t);
+        ship.particleEmitterRight->data.startSpeed = 1.2 + (3.0f * t);
+        ship.particleEmitterRight->data.endSpeed = 0.0f + (3.0f * t);
+
+    }
+
+
+    // - Bullet -------------------------------------------------------------------------------------------
+    for (auto& bullet : state.projectiles) {
+        if (bullet.direction == glm::vec3(0)) continue;
+        bullet.position = bullet.position + bullet.direction * (state.velocity * dt);
+
+        if (bullet.position.length() > 100000.0f) {
+            bullet.direction = glm::vec3(0);
+        }
+
+    }
+}
+
+void ShipManager::CheckCollisions()
+{
+    for (auto& ship : state.spaceShips) 
+    {
+        if (!ship.active) continue;
+
+
+        glm::mat4 rotation = (glm::mat4)ship.orientation;
+        bool hit = false;
+        for (int i = 0; i < 8; i++)
+        {
+            glm::vec3 pos = ship.position;
+            glm::vec3 dir = rotation * glm::vec4(glm::normalize(state.colliderEndPoints[i]), 0.0f);
+            float len = glm::length(state.colliderEndPoints[i]);
+            Physics::RaycastPayload payload = Physics::Raycast(ship.position, dir, len);
+
+            // debug draw collision rays
+            Debug::DrawLine(pos, pos + dir * len, 1.0f, glm::vec4(0, 1, 0, 1), glm::vec4(0, 1, 0, 1), Debug::RenderMode::AlwaysOnTop);
+
+            if (payload.hit)
+            {
+                Debug::DrawDebugText("HIT", payload.hitPoint, glm::vec4(1, 1, 1, 1));
+                hit = true;
+
+                // TODO Real respawn
+                ship.position = glm::vec3(0);
+
+                break;
+            }
         }
     }
-    return hit;
+
+
+    // - Bullet -------------------------------------------------------------------------------------------
+    for (auto& bullet : state.projectiles) {
+        if (bullet.direction == glm::vec3(0)) continue;
+        Physics::RaycastPayload payload = Physics::Raycast(bullet.position - bullet.direction, bullet.direction, glm::length((bullet.position + bullet.direction) - (bullet.position - bullet.direction)));
+
+        // debug draw collision rays
+        //Debug::DrawLine(bullet.position - bullet.direction, bullet.position + bullet.direction, 1.0f, glm::vec4(0, 1, 0, 1), glm::vec4(0, 1, 0, 1), Debug::RenderMode::AlwaysOnTop);
+
+        if (payload.hit) {
+            bullet.direction = {0,0,0};
+
+            // TODO hit logic
+        }
+    }
 }
-SpaceId ShipManager::CreateShip() {
-    return SpaceId::Invalid();
+
+void ShipManager::Render() {
+    state.cam->view = lookAt(state.spaceShips[state.shipForInput.index].camPos, state.spaceShips[state.shipForInput.index].camPos + vec3(state.spaceShips[state.shipForInput.index].transform[2]), vec3(state.spaceShips[state.shipForInput.index].transform[1]));
+
+    for (const auto& ship : state.spaceShips) 
+    {
+        if (!ship.active) continue;
+        RenderDevice::Draw(ship.model, ship.transform);
+    }
+
+
+    // - Bullet -------------------------------------------------------------------------------------------
+    for (const auto& bullet : state.projectiles) {
+        if (bullet.direction == glm::vec3(0)) continue;
+
+        glm::vec3 v = glm::cross(vec3(0,1,0), bullet.direction);
+        float angle = acos(glm::dot(vec3(0,1,0), bullet.direction) / (glm::length(vec3(0,1,0)) * glm::length(bullet.direction)));
+        glm::mat4 rotmat = glm::rotate(angle, v);
+        rotmat[3] = {bullet.position, 1};
+        RenderDevice::Draw(state.bulletModel, rotmat);
+    }
+
 }
+
+SpaceId ShipManager::CreateShip() 
+{
+    SpaceId id;
+
+    if (state.spaceShipIds.Allocate(id)) 
+    {
+        state.spaceShips[id.index].active = true; // Create reset functions for ships
+        state.spaceShips[id.index].model = LoadModel("assets/space/spaceship.glb");
+
+        ParticleSystem::Instance()->AddEmitter(state.spaceShips[id.index].particleEmitterLeft);
+        ParticleSystem::Instance()->AddEmitter(state.spaceShips[id.index].particleEmitterRight);
+    }
+    else 
+    {
+        state.spaceShips[id.index].active = true; // Create reset functions for ships
+        ParticleSystem::Instance()->AddEmitter(state.spaceShips[id.index].particleEmitterLeft);
+        ParticleSystem::Instance()->AddEmitter(state.spaceShips[id.index].particleEmitterRight);
+    }
+
+    return id;
+}
+
+void ShipManager::SetShipForClientInput(unsigned int id) 
+{
+    state.shipForInput = SpaceId::Create(id);
+}
+
+int ShipManager::GetShipIndexForClientInput() {
+    return state.shipForInput.index;
+}
+
+void ShipManager::ShootBullet(const SpaceShip& spaceShip) {
+    for (auto& bullet : state.projectiles) {
+        if (bullet.direction != glm::vec3(0)) continue;
+        vec3 dir = mat4(spaceShip.orientation)[2];
+        float speedMult = dot(spaceShip.linearVelocity, dir);
+        bullet.position = spaceShip.position + dir;
+        bullet.direction = dir + spaceShip.linearVelocity * speedMult * speedMult * speedMult;
+        break;
+    }
+}
+
 }

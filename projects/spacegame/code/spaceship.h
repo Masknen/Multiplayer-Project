@@ -12,17 +12,29 @@ namespace Game
 
 struct SpaceShip
 {
-    glm::vec3 position = glm::vec3(0);
+    bool active = false;
+    unsigned short forward = 0;
+    short roll = 0;
+    short yaw = 0;
+    short pitch = 0;
+
+    glm::vec3 position = glm::vec3( rand() % 3, rand() % 3, rand() % 3);
     glm::quat orientation = glm::identity<glm::quat>();
-    glm::vec3 camPos = glm::vec3(0, 1.0f, -2.0f);
-    glm::mat4 transform = glm::mat4(1);
+    
     glm::vec3 linearVelocity = glm::vec3(0);
+    
+    glm::mat4 transform = glm::mat4(1);
+
 
     const float normalSpeed = 1.0f;
     const float boostSpeed = normalSpeed * 2.0f;
     const float accelerationFactor = 1.0f;
+    
+
+    glm::vec3 camPos = glm::vec3(0, 1.0f, -2.0f);
     const float camOffsetY = 1.0f;
     const float cameraSmoothFactor = 10.0f;
+
 
     float currentSpeed = 0.0f;
 
@@ -32,26 +44,11 @@ struct SpaceShip
     float rotZSmooth = 0;
 
     Render::ModelId model;
-    Render::ParticleEmitter* particleEmitterLeft;
-    Render::ParticleEmitter* particleEmitterRight;
+    Render::ParticleEmitter* particleEmitterLeft = nullptr;
+    Render::ParticleEmitter* particleEmitterRight = nullptr;
     float emitterOffset = -0.5f;
     
     SpaceShip();
-
-    void Update(float dt);
-
-    bool CheckCollisions();
-    
-    const glm::vec3 colliderEndPoints[8] = {
-        glm::vec3(-1.10657, -0.480347, -0.346542),  // right wing
-        glm::vec3(1.10657, -0.480347, -0.346542),  // left wing
-        glm::vec3(-0.342382, 0.25109, -0.010299),   // right top
-        glm::vec3(0.342382, 0.25109, -0.010299),   // left top
-        glm::vec3(-0.285614, -0.10917, 0.869609), // right front
-        glm::vec3(0.285614, -0.10917, 0.869609), // left front
-        glm::vec3(-0.279064, -0.10917, -0.98846),   // right back
-        glm::vec3(0.279064, -0.10917, -0.98846)   // right back
-    };
 };
 
 struct SpaceId
@@ -91,17 +88,36 @@ struct SpaceId
     const bool operator>(const SpaceId& rhs) const { return index > rhs.index; }
 };
 
+namespace ShipManager {
 
-class ShipManager {
-    Util::IdPool<SpaceId> spaceShipIds;
-    std::vector<SpaceShip> spaceShips;
+    // Create the ShipManager
+    void Create();
 
+    // Creates a ship and adds it to the vector
     SpaceId CreateShip();
 
-    void Update();
+    // Specify which ship is to recieve input from client
+    void SetShipForClientInput(unsigned int id);
+    int GetShipIndexForClientInput();
 
+    // Updates All The ships
+    void Update(float dt);
+    void CheckCollisions();
+
+    // Renders All the ships
     void Render();
 
+
+    // - Bullet -------------------------------------------------------------------------------------------
+    
+    // Shoot bullet
+    void ShootBullet(const SpaceShip& spaceShip);
+
+};
+
+struct Bullet {
+    glm::vec3 position = {0,0,0};
+    glm::vec3 direction = {0,0,0}; // If direction 0,0,0 bullet is inactive
 };
 
 }

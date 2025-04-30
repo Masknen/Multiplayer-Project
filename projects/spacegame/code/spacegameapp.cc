@@ -35,15 +35,15 @@ SpaceGameApp::SpaceGameApp()
 {
     // empty
 
-    Protocol::PositionData posData = { 5, vec3(), {0,190,0}, vec3(), {0,0,8,0}};
+    /*Protocol::PositionData posData = { 5, vec3(), {0,190,0}, vec3(), {0,0,8,0}};
 
-    Protocol::Message msg = Protocol::CreateMessage(posData, Protocol::ShipPosition);
+    Protocol::Message msg = Protocol::CreateMessage(posData, Protocol::Position);
 
     auto packet = Protocol::CreateENetPacket(msg);
 
     Protocol::DecodeMessage(packet);
 
-    int Break;
+    int Break;*/
 }
 
 //------------------------------------------------------------------------------
@@ -187,17 +187,23 @@ SpaceGameApp::Run()
     }
 
     // Setup spaceship --------------------------------------------------------
-    SpaceShip ship;
-    ship.model = LoadModel("assets/space/spaceship.glb");
+    ShipManager::Create();
+    ShipManager::SetShipForClientInput((uint32)ShipManager::CreateShip());
+    //ShipManager::CreateShip();
+    //ShipManager::CreateShip();
+    //ShipManager::CreateShip();
+    //ShipManager::CreateShip();
     
-    Input::Keyboard* kbd = Input::GetDefaultKeyboard();
+    
+
 
     std::clock_t c_start = std::clock();
     double dt = 0.01667f;
 
+    Input::Keyboard* kbd = Input::GetDefaultKeyboard();
     // game loop --------------------------------------------------------------
     while (this->window->IsOpen())
-	{
+    {
         auto timeStart = std::chrono::steady_clock::now();
 		glClear(GL_DEPTH_BUFFER_BIT);
 		glEnable(GL_DEPTH_TEST);
@@ -211,8 +217,9 @@ SpaceGameApp::Run()
             ShaderResource::ReloadShaders();
         }
 
-        ship.Update(dt);
-        ship.CheckCollisions();
+        ShipManager::Update(dt);
+        ShipManager::CheckCollisions();
+        ShipManager::Render();
 
         // Store all drawcalls in the render device
         for (auto const& asteroid : asteroids)
@@ -220,7 +227,6 @@ SpaceGameApp::Run()
             RenderDevice::Draw(std::get<0>(asteroid), std::get<2>(asteroid));
         }
 
-        RenderDevice::Draw(ship.model, ship.transform);
 
         // Execute the entire rendering pipeline
         RenderDevice::Render(this->window, dt);
@@ -263,6 +269,10 @@ SpaceGameApp::RenderUI()
         int lightSphereId = Core::CVarReadInt(r_draw_light_sphere_id);
         if (ImGui::InputInt("LightSphereId", (int*)&lightSphereId))
             Core::CVarWriteInt(r_draw_light_sphere_id, lightSphereId);
+
+        int index = Game::ShipManager::GetShipIndexForClientInput();
+        if (ImGui::InputInt("Ship To Control", (int*)&index))
+            Game::ShipManager::SetShipForClientInput(index);
         
         ImGui::End();
 
