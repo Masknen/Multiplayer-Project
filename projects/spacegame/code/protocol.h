@@ -1,9 +1,8 @@
+#pragma once
 #include "enet/enet.h"
 
-struct vec3 {float x; float y; float z;};
-struct vec4 {float x; float y; float z; float w;};
-
 namespace Protocol {
+	using namespace glm;
 
 	enum MessageType : char {
 		Join,
@@ -60,58 +59,4 @@ namespace Protocol {
 		unsigned int modelId;
 		unsigned int physicsId;
 	};
-
-	// Not complete
-	ENetPacket* CreateENetPacket(const Message& msg, uint32 enet_flag = ENET_PACKET_FLAG_RELIABLE) {
-		unsigned int size = 0;
-		switch (msg.type) {
-		case Join:
-			break;
-		case Disconnect:
-			break;
-		case ClientInput:
-			size = sizeof(ClientInputData);
-			break;
-		case Position:
-			size = sizeof(PositionData);
-			break;
-		case PlayerState:
-			size = sizeof(PlayerStateData);
-			break;
-		case SpawnPlayer:
-			size = sizeof(SpawnPlayerData);
-			break;
-		case SpawnAsteroid:
-			size = sizeof(SpawnAsteroidData);
-			break;
-		case StartGame:
-			break;
-
-		default:
-			assert(false);
-		}
-
-		ENetPacket* packet = enet_packet_create(nullptr, sizeof(Message) + size, enet_flag);
-
-		memcpy(packet->data, &msg, sizeof(Message));
-		memcpy(packet->data+sizeof(Message), msg.data, size);
-		
-		return packet;
-	}
-
-	template<typename T>
-	Message CreateMessage(T& messageData, MessageType type) {
-		Message msg;
-		msg.type = type;
-		msg.data = (void*)&messageData;
-		return msg;
-	}
-
-	// Makes the packet to a message but does not check that the data pointer is correct | data is removed when destroy packet is called.
-	Message DecodeMessage(ENetPacket* packet) {
-		Message msg;
-		msg.type = ((Message*)packet->data)->type;
-		msg.data = ((Message*)packet->data)+1;
-		return msg;
-	}
 }

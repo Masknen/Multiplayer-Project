@@ -228,6 +228,14 @@ SetTransform(ColliderId collider, glm::mat4 const& transform)
 
 //------------------------------------------------------------------------------
 /**
+*/
+
+void SetActive(ColliderId collider, bool active) {
+    colliders.active[collider.index] = active;
+}
+
+//------------------------------------------------------------------------------
+/**
     Cast ray from start point in direction. Make sure the direction is a unit vector.
 */
 RaycastPayload

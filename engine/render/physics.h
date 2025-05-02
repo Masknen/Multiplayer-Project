@@ -95,4 +95,6 @@ ColliderMeshId LoadColliderMesh(std::string path);
 
 void SetTransform(ColliderId collider, glm::mat4 const& transform);
 
+void SetActive(ColliderId collider, bool active);
+
 } // namespace Physics

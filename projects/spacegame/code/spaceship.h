@@ -1,6 +1,7 @@
 #pragma once
 #include "render/model.h"
 #include "core/idpool.h"
+#include "render/physics.h"
 
 namespace Render
 {
@@ -9,48 +10,6 @@ namespace Render
 
 namespace Game
 {
-
-struct SpaceShip
-{
-    bool active = false;
-    unsigned short forward = 0;
-    short roll = 0;
-    short yaw = 0;
-    short pitch = 0;
-
-    glm::vec3 position = glm::vec3( rand() % 3, rand() % 3, rand() % 3);
-    glm::quat orientation = glm::identity<glm::quat>();
-    
-    glm::vec3 linearVelocity = glm::vec3(0);
-    
-    glm::mat4 transform = glm::mat4(1);
-
-
-    const float normalSpeed = 1.0f;
-    const float boostSpeed = normalSpeed * 2.0f;
-    const float accelerationFactor = 1.0f;
-    
-
-    glm::vec3 camPos = glm::vec3(0, 1.0f, -2.0f);
-    const float camOffsetY = 1.0f;
-    const float cameraSmoothFactor = 10.0f;
-
-
-    float currentSpeed = 0.0f;
-
-    float rotationZ = 0;
-    float rotXSmooth = 0;
-    float rotYSmooth = 0;
-    float rotZSmooth = 0;
-
-    Render::ModelId model;
-    Render::ParticleEmitter* particleEmitterLeft = nullptr;
-    Render::ParticleEmitter* particleEmitterRight = nullptr;
-    float emitterOffset = -0.5f;
-    
-    SpaceShip();
-};
-
 struct SpaceId
 {
     uint32_t index : 22; // 4M concurrent lights
@@ -88,6 +47,50 @@ struct SpaceId
     const bool operator>(const SpaceId& rhs) const { return index > rhs.index; }
 };
 
+struct SpaceShip
+{
+    SpaceId id = SpaceId::Invalid();
+    bool active = false;
+    unsigned short forward = 0;
+    short roll = 0;
+    short yaw = 0;
+    short pitch = 0;
+
+    glm::vec3 position = glm::vec3(0, 0, 0);
+    glm::quat orientation = glm::identity<glm::quat>();
+    
+    glm::vec3 linearVelocity = glm::vec3(0);
+    
+    glm::mat4 transform = glm::mat4(1);
+
+
+    const float normalSpeed = 1.0f;
+    const float boostSpeed = normalSpeed * 2.0f;
+    const float accelerationFactor = 1.0f;
+    
+
+    glm::vec3 camPos = glm::vec3(0, 1.0f, -2.0f);
+    const float camOffsetY = 1.0f;
+    const float cameraSmoothFactor = 10.0f;
+
+
+    float currentSpeed = 0.0f;
+
+    float rotationZ = 0;
+    float rotXSmooth = 0;
+    float rotYSmooth = 0;
+    float rotZSmooth = 0;
+
+    Physics::ColliderId colliderId;
+    Render::ParticleEmitter* particleEmitterLeft = nullptr;
+    Render::ParticleEmitter* particleEmitterRight = nullptr;
+    float emitterOffset = -0.5f;
+    
+    SpaceShip();
+};
+
+
+
 namespace ShipManager {
 
     // Create the ShipManager
@@ -95,6 +98,10 @@ namespace ShipManager {
 
     // Creates a ship and adds it to the vector
     SpaceId CreateShip();
+    void DestroyShip(SpaceId id);
+    SpaceShip& GetSpaceShip(SpaceId id);
+
+    std::vector<SpaceShip>& GetAllSpaceShips();
 
     // Specify which ship is to recieve input from client
     void SetShipForClientInput(unsigned int id);
@@ -103,6 +110,7 @@ namespace ShipManager {
     // Updates All The ships
     void Update(float dt);
     void CheckCollisions();
+    void RespawnShip(SpaceShip& ship);
 
     // Renders All the ships
     void Render();

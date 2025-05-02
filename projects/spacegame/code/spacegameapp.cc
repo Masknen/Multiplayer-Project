@@ -20,7 +20,7 @@
 #include "render/physics.h"
 #include <chrono>
 #include "spaceship.h"
-#include "protocol.h"
+#include "multiplayer.h";
 
 using namespace Display;
 using namespace Render;
@@ -34,16 +34,6 @@ namespace Game
 SpaceGameApp::SpaceGameApp()
 {
     // empty
-
-    /*Protocol::PositionData posData = { 5, vec3(), {0,190,0}, vec3(), {0,0,8,0}};
-
-    Protocol::Message msg = Protocol::CreateMessage(posData, Protocol::Position);
-
-    auto packet = Protocol::CreateENetPacket(msg);
-
-    Protocol::DecodeMessage(packet);
-
-    int Break;*/
 }
 
 //------------------------------------------------------------------------------
@@ -62,7 +52,7 @@ SpaceGameApp::Open()
 {
 	App::Open();
 	this->window = new Display::Window;
-    this->window->SetSize(2500, 2000);
+    this->window->SetSize(2500/2, 2000/2);
 
     if (this->window->Open())
 	{
@@ -186,13 +176,13 @@ SpaceGameApp::Run()
         lights[i] = Render::LightServer::CreatePointLight(translation, color, Core::RandomFloat() * 4.0f, 1.0f + (15 + Core::RandomFloat() * 10.0f));
     }
 
+    // Setup ENet -------------------------------------------------------------
+    Net::Init();
+
+
     // Setup spaceship --------------------------------------------------------
     ShipManager::Create();
     ShipManager::SetShipForClientInput((uint32)ShipManager::CreateShip());
-    //ShipManager::CreateShip();
-    //ShipManager::CreateShip();
-    //ShipManager::CreateShip();
-    //ShipManager::CreateShip();
     
     
 
@@ -210,6 +200,8 @@ SpaceGameApp::Run()
 		glEnable(GL_CULL_FACE);
 		glCullFace(GL_BACK);
         
+        Net::Update();
+
         this->window->Update();
 
         if (kbd->pressed[Input::Key::Code::End])
@@ -272,7 +264,23 @@ SpaceGameApp::RenderUI()
 
         int index = Game::ShipManager::GetShipIndexForClientInput();
         if (ImGui::InputInt("Ship To Control", (int*)&index))
-            Game::ShipManager::SetShipForClientInput(index);
+            Game::ShipManager::SetShipForClientInput(std::clamp(index, 0, 100));
+
+        
+        if (ImGui::Checkbox("Is Server", &Net::IsServer())) {
+            
+        }
+
+        if (ImGui::Button("ENet Start")) {
+            if (Net::IsServer()) {
+                Net::StartServer();
+            }
+            else {
+                Net::StartClient();
+                Net::Connect();
+            }
+        }
+
         
         ImGui::End();
 
