@@ -8,7 +8,10 @@ namespace Net {
 
 	bool& IsServer();
 
-	void Update();
+	void Recieve(double dt);
+
+	void Send();
+
 	// Server
 	void StartServer();
 
@@ -18,8 +21,12 @@ namespace Net {
 	// Server
 	void NewPlayerConnect();
 
+	// Server
+	void ClientInputRecieve(Protocol::Message& msg);
+
 	// Server/Client
 	void RecievePacket();
+
 
 	// Client
 	void StartClient();
@@ -31,10 +38,16 @@ namespace Net {
 	void Connect();
 
 	// Client
+	void Disconnect();
+
+	// Client
 	void SetupPlayer(Protocol::Message& msg);
 
-	// Add a Player or Respawn a Player
+	// Client | Add a Player or Respawn a Player
 	void RespawnMessageRecieve(Protocol::Message& msg);
+
+	// Client | Set given ship at given location
+	void PositionMessageRecieve(Protocol::Message& msg);
 
 
 

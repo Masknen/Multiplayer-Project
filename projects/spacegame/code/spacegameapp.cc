@@ -133,7 +133,7 @@ SpaceGameApp::Run()
         glm::vec3 rotationAxis = normalize(translation);
         float rotation = translation.x;
         glm::mat4 transform = glm::rotate(rotation, rotationAxis) * glm::translate(translation);
-        std::get<1>(asteroid) = Physics::CreateCollider(colliderMeshes[resourceIndex], transform);
+        std::get<1>(asteroid) = Physics::CreateCollider(colliderMeshes[resourceIndex], transform, 2);
         std::get<2>(asteroid) = transform;
         asteroids.push_back(asteroid);
     }
@@ -200,7 +200,7 @@ SpaceGameApp::Run()
 		glEnable(GL_CULL_FACE);
 		glCullFace(GL_BACK);
         
-        Net::Update();
+        Net::Recieve(dt);
 
         this->window->Update();
 
@@ -219,6 +219,7 @@ SpaceGameApp::Run()
             RenderDevice::Draw(std::get<0>(asteroid), std::get<2>(asteroid));
         }
 
+        Net::Send();
 
         // Execute the entire rendering pipeline
         RenderDevice::Render(this->window, dt);
@@ -277,8 +278,13 @@ SpaceGameApp::RenderUI()
             }
             else {
                 Net::StartClient();
-                Net::Connect();
             }
+        }
+		if (!Net::IsServer() && ImGui::Button("Connect")) {
+            Net::Connect();
+        }
+        if (!Net::IsServer() && ImGui::Button("Disconnect")) {
+	        Net::Disconnect();
         }
 
         

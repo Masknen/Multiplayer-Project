@@ -55,6 +55,7 @@ struct SpaceShip
     short roll = 0;
     short yaw = 0;
     short pitch = 0;
+    bool shoot = false;
 
     glm::vec3 position = glm::vec3(0, 0, 0);
     glm::quat orientation = glm::identity<glm::quat>();
@@ -95,6 +96,9 @@ namespace ShipManager {
 
     // Create the ShipManager
     void Create();
+
+    // Resets all the ships | Destroys every ship and creates a single ship that the user controlls
+    void Reset();
 
     // Creates a ship and adds it to the vector
     SpaceId CreateShip();

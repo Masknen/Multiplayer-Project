@@ -1,5 +1,4 @@
 #pragma once
-#include "enet/enet.h"
 
 namespace Protocol {
 	using namespace glm;

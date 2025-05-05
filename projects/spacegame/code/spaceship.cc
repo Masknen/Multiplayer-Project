@@ -103,19 +103,31 @@ void ShipManager::Create()
     state.projectiles.resize(1000);
 }
 
+void ShipManager::Reset() {
+    for (auto& ship : state.spaceShips) {
+	    if (ship.active)
+            DestroyShip(ship.id);
+    }
+    auto id = CreateShip();
+    SetShipForClientInput((uint32)id);
+}
+
 /**
 * -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 */
 
 void ShipManager::Update(float dt)
 {
+    state.spaceShips[state.shipForInput.index].shoot = false;
     state.spaceShips[state.shipForInput.index].forward = state.kbd->held[Key::W] ? state.kbd->held[Key::Shift] ? 2 : 1 : 0;
     state.spaceShips[state.shipForInput.index].roll = state.kbd->held[Key::A] ? -1 : state.kbd->held[Key::D] ? 1 : 0;
     state.spaceShips[state.shipForInput.index].pitch = state.kbd->held[Key::Up] ? -1 : state.kbd->held[Key::Down] ? 1 : 0;
     state.spaceShips[state.shipForInput.index].yaw = state.kbd->held[Key::Right] ? -1 : state.kbd->held[Key::Left] ? 1 : 0;
 
-    if (state.kbd->pressed[Key::Space]) 
+    if (state.kbd->pressed[Key::Space]) {
          ShootBullet(state.spaceShips[state.shipForInput.index]);
+    	 state.spaceShips[state.shipForInput.index].shoot = true;
+    }
 
     for (auto& ship : state.spaceShips)
     {
@@ -216,7 +228,7 @@ void ShipManager::CheckCollisions()
             glm::vec3 pos = ship.position;
             glm::vec3 dir = rotation * glm::vec4(glm::normalize(state.colliderEndPoints[i]), 0.0f);
             float len = glm::length(state.colliderEndPoints[i]);
-            Physics::RaycastPayload payload = Physics::Raycast(ship.position, dir, len);
+            Physics::RaycastPayload payload = Physics::Raycast(ship.position, dir, len, 2);
 
             // debug draw collision rays
             Debug::DrawLine(pos, pos + dir * len, 1.0f, glm::vec4(0, 1, 0, 1), glm::vec4(0, 1, 0, 1), Debug::RenderMode::AlwaysOnTop);
@@ -308,7 +320,7 @@ SpaceId ShipManager::CreateShip() {
         if (ship.active) continue;
 
         ship.active = true; // Create reset functions for ships
-        ship.colliderId = Physics::CreateCollider(Physics::LoadColliderMesh("assets/space/spaceship_physics.glb"), glm::identity<mat4>(), 1);
+        ship.colliderId = Physics::CreateCollider(Physics::LoadColliderMesh("assets/space/spaceship_physics_scaled_down.glb"), glm::identity<mat4>(), 1);
         state.physicsIdToSpaceId[(uint32)ship.colliderId] = ship.id;
         Physics::SetActive(ship.colliderId, true);
         ParticleSystem::Instance()->AddEmitter(ship.particleEmitterLeft);
