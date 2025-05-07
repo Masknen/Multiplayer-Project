@@ -16,7 +16,13 @@ namespace Protocol {
 
 	struct Message {
 		MessageType type;
+		unsigned timeStamp;
 		void* data;			// It is Data
+	};
+
+	// When you join the server sends this message to tell you which ship is yours. SpawnPlayerData Tells where. JoinData and SpawnPlayerData can be sent in any order.
+	struct JoinData {
+		unsigned int id; 
 	};
 
 	struct PositionData {
@@ -42,6 +48,7 @@ namespace Protocol {
 	struct ClientInputData {
 		unsigned int id;				// It is an id
 		bool Forward : 1;
+		bool Boost : 1;
 		bool Left : 1;
 		bool Right : 1;
 		bool RollLeft : 1;

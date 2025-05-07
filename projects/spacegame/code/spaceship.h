@@ -1,4 +1,5 @@
 #pragma once
+#include "multiplayer.h"
 #include "render/model.h"
 #include "core/idpool.h"
 #include "render/physics.h"
@@ -90,8 +91,6 @@ struct SpaceShip
     SpaceShip();
 };
 
-
-
 namespace ShipManager {
 
     // Create the ShipManager
@@ -112,8 +111,12 @@ namespace ShipManager {
     int GetShipIndexForClientInput();
 
     // Updates All The ships
-    void Update(float dt);
-    void CheckCollisions();
+    // For server | Physics update?
+    void Update(float dt, std::vector<Net::ShipInput>& latestShipInputs, std::vector<Net::ShipSnapshot>& currentSnapshot);
+    void CheckCollisions(std::vector<Net::ShipSnapshot>& currentSnapshot);
+
+
+
     void RespawnShip(SpaceShip& ship);
 
     // Renders All the ships

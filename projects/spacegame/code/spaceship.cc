@@ -1,5 +1,7 @@
 #include "config.h"
 #include "spaceship.h"
+
+#include "multiplayer.h"
 #include "render/input/inputserver.h"
 #include "render/cameramanager.h"
 #include "render/physics.h"
@@ -116,43 +118,39 @@ void ShipManager::Reset() {
 * -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 */
 
-void ShipManager::Update(float dt)
+void ShipManager::Update(float dt, std::vector<Net::ShipInput>& latestShipInputs, std::vector<Net::ShipSnapshot>& currentSnapshot)
 {
-    state.spaceShips[state.shipForInput.index].shoot = false;
-    state.spaceShips[state.shipForInput.index].forward = state.kbd->held[Key::W] ? state.kbd->held[Key::Shift] ? 2 : 1 : 0;
-    state.spaceShips[state.shipForInput.index].roll = state.kbd->held[Key::A] ? -1 : state.kbd->held[Key::D] ? 1 : 0;
-    state.spaceShips[state.shipForInput.index].pitch = state.kbd->held[Key::Up] ? -1 : state.kbd->held[Key::Down] ? 1 : 0;
-    state.spaceShips[state.shipForInput.index].yaw = state.kbd->held[Key::Right] ? -1 : state.kbd->held[Key::Left] ? 1 : 0;
-
-    if (state.kbd->pressed[Key::Space]) {
-         ShootBullet(state.spaceShips[state.shipForInput.index]);
-    	 state.spaceShips[state.shipForInput.index].shoot = true;
-    }
-
-    for (auto& ship : state.spaceShips)
-    {
+    for (auto& ship : state.spaceShips) {
         if (!ship.active) continue;
+        Net::ShipInput& shipInput = latestShipInputs[ship.id.index];
 
-        if (ship.forward == 1)
-        {
-            ship.currentSpeed = mix(ship.currentSpeed, ship.normalSpeed, std::min(1.0f, dt * 90.0f));
+        { // Shoot bullet
+	        if (shipInput.Shoot) {
+		        currentSnapshot[ship.id.index].shotABullet = true;
+                ShootBullet(ship);
+	        }
         }
-        else if (ship.forward == 2) 
-        {
-            ship.currentSpeed = mix(ship.currentSpeed, ship.boostSpeed, std::min(1.0f, dt * 30.0f));
+
+
+        if (shipInput.Forward) {
+            if (shipInput.Boost) {
+				ship.currentSpeed = mix(ship.currentSpeed, ship.boostSpeed, std::min(1.0f, dt * 30.0f));
+            }
+            else {
+				ship.currentSpeed = mix(ship.currentSpeed, ship.normalSpeed, std::min(1.0f, dt * 90.0f));
+            }
         }
-        else
-        {
+        else {
             ship.currentSpeed = 0;
         }
+
         vec3 desiredVelocity = vec3(0, 0, ship.currentSpeed);
         desiredVelocity = ship.transform * vec4(desiredVelocity, 0.0f);
-
         ship.linearVelocity = mix(ship.linearVelocity, desiredVelocity, dt * ship.accelerationFactor);
 
-        float rotX = ship.yaw;
-        float rotY = ship.pitch;
-        float rotZ = ship.roll;
+        float rotX = shipInput.Right - shipInput.Left;
+        float rotY = shipInput.PitchUp - shipInput.PitchDown;
+        float rotZ = shipInput.RollRight - shipInput.RollLeft;
 
         ship.position += ship.linearVelocity * dt * 10.0f;
 
@@ -214,31 +212,25 @@ void ShipManager::Update(float dt)
 */
 
 
-void ShipManager::CheckCollisions()
+void ShipManager::CheckCollisions(std::vector<Net::ShipSnapshot>& currentSnapshot)
 {
-    for (auto& ship : state.spaceShips) 
-    {
+    for (auto& ship : state.spaceShips) {
         if (!ship.active) continue;
 
-
         glm::mat4 rotation = (glm::mat4)ship.orientation;
-        bool hit = false;
-        for (int i = 0; i < 8; i++)
-        {
+        for (auto colliderEndPoint : state.colliderEndPoints) {
             glm::vec3 pos = ship.position;
-            glm::vec3 dir = rotation * glm::vec4(glm::normalize(state.colliderEndPoints[i]), 0.0f);
-            float len = glm::length(state.colliderEndPoints[i]);
+            glm::vec3 dir = rotation * glm::vec4(glm::normalize(colliderEndPoint), 0.0f);
+            float len = glm::length(colliderEndPoint);
             Physics::RaycastPayload payload = Physics::Raycast(ship.position, dir, len, 2);
 
             // debug draw collision rays
-            Debug::DrawLine(pos, pos + dir * len, 1.0f, glm::vec4(0, 1, 0, 1), glm::vec4(0, 1, 0, 1), Debug::RenderMode::AlwaysOnTop);
+            //Debug::DrawLine(pos, pos + dir * len, 1.0f, glm::vec4(0, 1, 0, 1), glm::vec4(0, 1, 0, 1), Debug::RenderMode::AlwaysOnTop);
 
-            if (payload.hit)
-            {
-                Debug::DrawDebugText("HIT", payload.hitPoint, glm::vec4(1, 1, 1, 1));
-                hit = true;
-
+            if (payload.hit) {
+                //Debug::DrawDebugText("HIT", payload.hitPoint, glm::vec4(1, 1, 1, 1));
                 RespawnShip(ship);
+                currentSnapshot[ship.id.index].respawned = true;
                 break;
             }
         }
@@ -258,6 +250,7 @@ void ShipManager::CheckCollisions()
 
             if (state.physicsIdToSpaceId.contains((uint32)payload.collider)) {
                 RespawnShip(state.spaceShips[state.physicsIdToSpaceId[(uint32)payload.collider].index]);
+                currentSnapshot[state.physicsIdToSpaceId[(uint32)payload.collider].index].respawned = true;
             }
         }
     }

@@ -199,8 +199,6 @@ SpaceGameApp::Run()
 		glEnable(GL_DEPTH_TEST);
 		glEnable(GL_CULL_FACE);
 		glCullFace(GL_BACK);
-        
-        Net::Recieve(dt);
 
         this->window->Update();
 
@@ -209,8 +207,12 @@ SpaceGameApp::Run()
             ShaderResource::ReloadShaders();
         }
 
-        ShipManager::Update(dt);
-        ShipManager::CheckCollisions();
+        Net::ClientUpdate(dt);
+        if (!Net::IsServer()) {
+			//ShipManager::Update(dt);
+			//ShipManager::CheckCollisions();
+        }
+
         ShipManager::Render();
 
         // Store all drawcalls in the render device
@@ -218,8 +220,6 @@ SpaceGameApp::Run()
         {
             RenderDevice::Draw(std::get<0>(asteroid), std::get<2>(asteroid));
         }
-
-        Net::Send();
 
         // Execute the entire rendering pipeline
         RenderDevice::Render(this->window, dt);
@@ -230,8 +230,10 @@ SpaceGameApp::Run()
         auto timeEnd = std::chrono::steady_clock::now();
         dt = std::min(0.04, std::chrono::duration<double>(timeEnd - timeStart).count());
 
-        if (kbd->pressed[Input::Key::Code::Escape])
+        if (kbd->pressed[Input::Key::Code::Escape]) {
+            Net::StopServer();
             this->Exit();
+		}
 	}
 }
 
@@ -262,6 +264,8 @@ SpaceGameApp::RenderUI()
         int lightSphereId = Core::CVarReadInt(r_draw_light_sphere_id);
         if (ImGui::InputInt("LightSphereId", (int*)&lightSphereId))
             Core::CVarWriteInt(r_draw_light_sphere_id, lightSphereId);
+
+        ImGui::Text(std::to_string(Net::GetTPS()).c_str());
 
         int index = Game::ShipManager::GetShipIndexForClientInput();
         if (ImGui::InputInt("Ship To Control", (int*)&index))
