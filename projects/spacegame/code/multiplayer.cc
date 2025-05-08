@@ -92,6 +92,7 @@ namespace Net {
 		ENetEvent serverEvent;
 
 		char ip[20] = "127.0.0.1";
+		char port[5] = "5337";
 	};
 	static State state;
 	static unsigned count = 0;
@@ -124,6 +125,10 @@ namespace Net {
 
 	char* GetIP() {
 		return state.ip;
+	}
+
+	char* GetPort() {
+		return state.port;
 	}
 
 	std::vector<ShipSnapshot>& GetCurrentSnapshot() {
@@ -172,6 +177,7 @@ namespace Net {
 				break;
 			case ENET_EVENT_TYPE_DISCONNECT:
 				// A Client has disconnected remove his ship
+				Game::ShipManager::DestroyShip(state.peerToShipId[state.serverEvent.peer]);
 				break;
 			case ENET_EVENT_TYPE_RECEIVE:
 				// A packet has come interpret it correctly
@@ -227,7 +233,7 @@ namespace Net {
 
 		//enet_address_set_host(&state.address, "127.0.0.1");
 		state.address.host = ENET_HOST_ANY;
-		state.address.port = 5337;
+		state.address.port = std::atoi(state.port);
 		
 		state.server = enet_host_create(&state.address, 5, 1, 0, 0);
 
@@ -289,7 +295,7 @@ namespace Net {
 		printf("%s: Connecting...\n", "Client");
 
 		enet_address_set_host(&state.address, state.ip);
-		state.address.port = 1337;
+		state.address.port = std::atoi(state.port);
 
 		state.peer = enet_host_connect(state.client, &state.address, 1, 0);
 

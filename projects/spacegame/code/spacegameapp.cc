@@ -268,8 +268,8 @@ SpaceGameApp::RenderUI()
         if (ImGui::InputInt("Ship To Control", (int*)&index))
             Game::ShipManager::SetShipForClientInput(std::clamp(index, 0, 100));
 
-        
-        ImGui::Checkbox("Is Server", &Net::IsServer());
+        if (!Net::IsStarted())
+			ImGui::Checkbox("Is Server", &Net::IsServer());
         
 
         if (!Net::IsStarted() && ImGui::Button("ENet Start")) {
@@ -285,7 +285,9 @@ SpaceGameApp::RenderUI()
             Net::StopServer();
         }
         if (!Net::IsServer())
-			ImGui::InputText("IP Address", Net::GetIP(), 20);
+			ImGui::InputText("IP", Net::GetIP(), 20);
+        if (!Net::IsServer())
+			ImGui::InputText("Port", Net::GetPort(), 5);
 
 		if (!Net::IsServer() && ImGui::Button("Connect")) {
             Net::Connect();

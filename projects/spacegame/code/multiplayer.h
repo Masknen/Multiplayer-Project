@@ -36,6 +36,8 @@ namespace Net {
 
 	char* GetIP();
 
+	char* GetPort();
+
 	std::vector<ShipSnapshot>& GetCurrentSnapshot();
 
 	const unsigned GetTPS();
