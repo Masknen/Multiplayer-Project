@@ -101,6 +101,8 @@ namespace ShipManager {
 
     // Creates a ship and adds it to the vector
     SpaceId CreateShip();
+    // Creates a ship with this id or resets the ship with this id
+    SpaceShip& CreateShip(SpaceId id);
     void DestroyShip(SpaceId id);
     SpaceShip& GetSpaceShip(SpaceId id);
 
@@ -115,7 +117,7 @@ namespace ShipManager {
     void Update(float dt, std::vector<Net::ShipInput>& latestShipInputs, std::vector<Net::ShipSnapshot>& currentSnapshot);
     void CheckCollisions(std::vector<Net::ShipSnapshot>& currentSnapshot);
 
-
+    void UpdateClient(float dt);
 
     void RespawnShip(SpaceShip& ship);
 

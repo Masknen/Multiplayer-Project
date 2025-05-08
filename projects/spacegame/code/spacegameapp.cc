@@ -208,10 +208,7 @@ SpaceGameApp::Run()
         }
 
         Net::ClientUpdate(dt);
-        if (!Net::IsServer()) {
-			//ShipManager::Update(dt);
-			//ShipManager::CheckCollisions();
-        }
+        ShipManager::UpdateClient(dt);
 
         ShipManager::Render();
 
@@ -272,11 +269,10 @@ SpaceGameApp::RenderUI()
             Game::ShipManager::SetShipForClientInput(std::clamp(index, 0, 100));
 
         
-        if (ImGui::Checkbox("Is Server", &Net::IsServer())) {
-            
-        }
+        ImGui::Checkbox("Is Server", &Net::IsServer());
+        
 
-        if (ImGui::Button("ENet Start")) {
+        if (!Net::IsStarted() && ImGui::Button("ENet Start")) {
             if (Net::IsServer()) {
                 Net::StartServer();
             }
@@ -284,6 +280,13 @@ SpaceGameApp::RenderUI()
                 Net::StartClient();
             }
         }
+
+        if (Net::IsStarted() && Net::IsServer() && ImGui::Button("ENet Stop")) {
+            Net::StopServer();
+        }
+        if (!Net::IsServer())
+			ImGui::InputText("IP Address", Net::GetIP(), 20);
+
 		if (!Net::IsServer() && ImGui::Button("Connect")) {
             Net::Connect();
         }

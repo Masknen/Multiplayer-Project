@@ -37,7 +37,7 @@ namespace Protocol {
 		unsigned int id;				// It is an id
 		bool Dead;
 		bool Respawn;
-	};
+	};  
 
 	struct SpawnPlayerData {
 		unsigned int id;				// It is an id

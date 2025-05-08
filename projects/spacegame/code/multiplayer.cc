@@ -19,6 +19,7 @@ namespace Net {
 		unsigned int size = 0;
 		switch (msg.type) {
 		case Protocol::Join:
+			size = sizeof(Protocol::JoinData);
 			break;
 		case Protocol::Disconnect:
 			break;
@@ -89,6 +90,8 @@ namespace Net {
 		std::unordered_map<ENetPeer*, Game::SpaceId> peerToShipId; // Peer a.k.a. Server to Clients
 		ENetEvent event;
 		ENetEvent serverEvent;
+
+		char ip[20] = "127.0.0.1";
 	};
 	static State state;
 	static unsigned count = 0;
@@ -115,6 +118,14 @@ namespace Net {
 		return state.IsServer;
 	}
 
+	bool IsStarted() {
+		return state.IsServer ? state.server != nullptr : state.client != nullptr;
+	}
+
+	char* GetIP() {
+		return state.ip;
+	}
+
 	std::vector<ShipSnapshot>& GetCurrentSnapshot() {
 		return state.snapshots[state.snapshotIndex];
 	}
@@ -133,6 +144,31 @@ namespace Net {
 			case ENET_EVENT_TYPE_CONNECT:
 				// A new client has connected and wants to know which ship he is and what position.
 				// Then send all other ships to new connected ship
+				// Send new ship id to client
+				auto id = Game::ShipManager::CreateShip();
+				{
+				Protocol::JoinData joinData = {(uint32)id};
+				auto joinMessage = CreateMessage(joinData, Protocol::Join);
+				auto joinPacket = CreateENetPacket(joinMessage);
+				state.peerToShipId[state.serverEvent.peer] = id;
+				enet_peer_send(state.serverEvent.peer, 0, joinPacket);
+				}
+				// Send all ship postions to new client
+				for (const auto& ship : Game::ShipManager::GetAllSpaceShips()) {
+					if (!ship.active || ship.id == id) continue;
+					Protocol::SpawnPlayerData SPD = {(uint32)id, ship.position, {ship.orientation.x, ship.orientation.y, ship.orientation.z, ship.orientation.w}};
+					auto message = CreateMessage(SPD, Protocol::SpawnPlayer);
+					auto packet = CreateENetPacket(message);
+					enet_peer_send(state.serverEvent.peer, 0, packet);
+				}
+				// Send new client to all clients
+				{
+				auto& ship = Game::ShipManager::GetSpaceShip(id);
+				Protocol::SpawnPlayerData SPD = {(uint32)id, ship.position, {ship.orientation.x, ship.orientation.y, ship.orientation.z, ship.orientation.w}};
+				auto message = CreateMessage(SPD, Protocol::SpawnPlayer);
+				auto packet = CreateENetPacket(message);
+				enet_host_broadcast(state.server, 0, packet);
+				}
 				break;
 			case ENET_EVENT_TYPE_DISCONNECT:
 				// A Client has disconnected remove his ship
@@ -146,10 +182,6 @@ namespace Net {
 				case Protocol::ClientInput:
 					ServerInputReceive(message);
 					break;
-				case Protocol::Position:
-					break;
-				case Protocol::SpawnPlayer:
-					break;
 				}
 
 				enet_packet_destroy(state.serverEvent.packet);
@@ -159,8 +191,29 @@ namespace Net {
 	}
 
 	void ClientReceive() {
-		while(enet_host_service(state.client, &state.event, 0) > 0) {
-			
+		while(state.client != nullptr && enet_host_service(state.client, &state.event, 0) > 0) {
+			switch (state.event.type) {
+			case ENET_EVENT_TYPE_RECEIVE:
+				auto message = DecodeMessage(state.event.packet);
+				switch (message.type) {
+				case Protocol::Join:
+					{
+					auto joinData = (Protocol::JoinData*)message.data;
+					Game::ShipManager::CreateShip((Game::SpaceId)joinData->id);
+					Game::ShipManager::SetShipForClientInput(joinData->id);
+					}
+					break;
+				case Protocol::Position:
+					ClientPositionReceive(message);
+					break;
+				case Protocol::SpawnPlayer:
+					ClientReSpawnReceive(message);
+					break;
+				}
+
+				enet_packet_destroy(state.event.packet);
+				break;
+			}
 		}
 	}
 
@@ -169,9 +222,11 @@ namespace Net {
 	*/
 
 	void StartServer() {
+		Game::ShipManager::Reset();
 		printf("%s: Starting\n", "Server");
 
-		enet_address_set_host(&state.address, "127.0.0.1");
+		//enet_address_set_host(&state.address, "127.0.0.1");
+		state.address.host = ENET_HOST_ANY;
 		state.address.port = 5337;
 		
 		state.server = enet_host_create(&state.address, 5, 1, 0, 0);
@@ -180,7 +235,7 @@ namespace Net {
 			printf("Error when creating ENet server\n");
 			exit(EXIT_FAILURE);
 		}
-
+		
 		state.t = std::thread(ServerUpdate);
 
 		printf("%s: Started\n", "Server");
@@ -222,6 +277,7 @@ namespace Net {
 	*/
 
 	void StopClient() {
+		if (state.client == nullptr) return;
 		enet_host_destroy(state.client);
 	}
 
@@ -232,8 +288,8 @@ namespace Net {
 	void Connect() {
 		printf("%s: Connecting...\n", "Client");
 
-		enet_address_set_host(&state.address, "127.0.0.1");
-		state.address.port = 5337;
+		enet_address_set_host(&state.address, state.ip);
+		state.address.port = 1337;
 
 		state.peer = enet_host_connect(state.client, &state.address, 1, 0);
 
@@ -273,12 +329,11 @@ namespace Net {
 	}
 
 	void ClientUpdate(double dt) {
-		if (state.client == nullptr) return;
+		// Dont do this if no client or peer
+		if (state.client == nullptr || state.peer == nullptr) return;
+
 		// This runs as fast as possible in the main game loop
-		// receive positions from server save in some way only the latest are saved
-		// If this client is the server dont update the local ships because they are already updated because server
-		// So now for testing i guess only inputs are needed to be sent to server and this client should update, no receiving needed
-		// Only take snapshots if not this client is not the server because for the server client the server takes the snapshots
+		// receive positions from server save in some way only the latest are saved 
 
 		// Save device inputs and create packet to send
 		ClientReceive();
@@ -298,15 +353,32 @@ namespace Net {
 			kbd->held[Input::Key::D],
 			kbd->held[Input::Key::Down],
 			kbd->held[Input::Key::Up],
-			kbd->held[Input::Key::Space]
+			kbd->pressed[Input::Key::Space]
 		};
 
 		auto msg =  Net::CreateMessage(CID, Protocol::ClientInput);
 		auto packet = Net::CreateENetPacket(msg);
 		msg.timeStamp = state.snapshotIndex;
+
 		if (enet_peer_send(state.peer, 0, packet) > 0) {
 			enet_packet_destroy(packet);
 		}
+	}
+
+	void ClientPositionReceive(Protocol::Message& msg) {
+		auto PD = (Protocol::PositionData*)msg.data;
+		auto& ship = Game::ShipManager::GetSpaceShip((Game::SpaceId)PD->id);
+		ship.position = PD->Position;
+		ship.linearVelocity = PD->Velocity;
+		ship.orientation = glm::quat(PD->Rotation.w, PD->Rotation.x, PD->Rotation.y, PD->Rotation.z);
+	}
+
+	void ClientReSpawnReceive(Protocol::Message& msg) {
+		auto SPD = (Protocol::SpawnPlayerData*)msg.data;
+		auto& ship = Game::ShipManager::CreateShip((Game::SpaceId)SPD->id);
+		ship.position = SPD->Position;
+		ship.orientation = glm::quat(SPD->Rotation.w, SPD->Rotation.x, SPD->Rotation.y, SPD->Rotation.z);
+		ship.linearVelocity = {0,0,0};
 	}
 
 	/**
@@ -572,6 +644,11 @@ namespace Net {
 
 			if(acumulator >= timeStep) {
 				acumulator -= timeStep;
+				// Reset snapshot
+				for (auto & snapshot : state.snapshots[state.snapshotIndex]) {
+					snapshot.respawned = false;
+					snapshot.shotABullet = false;
+				}
 
 				//ReceivePackets
 				ServerReceive();
@@ -583,18 +660,19 @@ namespace Net {
 				Game::ShipManager::Update(timeStep, state.latestShipInput, state.snapshots[state.snapshotIndex]);
 
 				//Take Snapshot
-
-				// Send packets
+				ServerTakeSnapshot();
 
 				//increment snapshot index
 				state.snapshotIndex = ++state.snapshotIndex % 128;
 				numtick++;
 			}
+			std::this_thread::sleep_for(std::chrono::nanoseconds(1));
 
 			auto end = std::chrono::steady_clock::now();
 			dt = std::chrono::duration<double>(end - start).count();
 			acumulator += dt;
 			t += dt;
+			
 			state.tps = (unsigned)(numtick / t);
 			if (t > 1)
 			{
@@ -602,7 +680,6 @@ namespace Net {
 				numtick = 0;
 			}
 		}
-
 	}
 
 	void ServerInputReceive(Protocol::Message& msg) {
@@ -620,7 +697,53 @@ namespace Net {
 			CID->PitchDown,
 			CID->Shoot
 		};
-		printf_s("Server: Forward:%d, Boost:%d, Left:%d, Right:%d \n", SI.Forward, SI.Boost, SI.Left, SI.Right);
+		//printf_s("Server: Forward:%d, Boost:%d, Left:%d, Right:%d \n", SI.Forward, SI.Boost, SI.Left, SI.Right);
 		state.latestShipInput[((Game::SpaceId)CID->id).index] = SI;
+	}
+
+	void ServerTakeSnapshot() {
+		// Takes the snapshot of all active ships
+		for (const auto & ship : Game::ShipManager::GetAllSpaceShips()) {
+			if (!ship.active) continue;
+
+			state.snapshots[state.snapshotIndex][ship.id.index].position = ship.position;
+			state.snapshots[state.snapshotIndex][ship.id.index].linearVelocity = ship.linearVelocity;
+			state.snapshots[state.snapshotIndex][ship.id.index].orientation = ship.orientation;
+		}
+
+
+		// Sends the snapshot to all clients
+		for (const auto & ship : Game::ShipManager::GetAllSpaceShips()) {
+			if (!ship.active) continue;
+
+			
+			if (state.snapshots[state.snapshotIndex][ship.id.index].respawned) { 
+				// Sends respawn message.
+				glm::quat quat = state.snapshots[state.snapshotIndex][ship.id.index].orientation;
+				Protocol::SpawnPlayerData SPD = {
+					(uint32)ship.id,
+					state.snapshots[state.snapshotIndex][ship.id.index].position,
+					{quat.x, quat.y, quat.z, quat.w}
+				};
+				auto message = CreateMessage(SPD, Protocol::SpawnPlayer);
+				auto packet = CreateENetPacket(message);
+				enet_host_broadcast(state.server, 0, packet);
+			}
+			else {
+				// Sends positions data.
+				glm::quat quat = state.snapshots[state.snapshotIndex][ship.id.index].orientation;
+				Protocol::PositionData PD = {
+					(uint32)ship.id,
+					state.snapshots[state.snapshotIndex][ship.id.index].position,
+					state.snapshots[state.snapshotIndex][ship.id.index].linearVelocity,
+					{0.0f,0.0f,0.0f},
+					{quat.x, quat.y, quat.z, quat.w}
+				};
+				auto message = CreateMessage(PD, Protocol::Position);
+				auto packet = CreateENetPacket(message);
+				enet_host_broadcast(state.server, 0, packet);
+			}
+		}
+		enet_host_flush(state.server);
 	}
 }

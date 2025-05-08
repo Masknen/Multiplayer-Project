@@ -110,8 +110,6 @@ void ShipManager::Reset() {
 	    if (ship.active)
             DestroyShip(ship.id);
     }
-    auto id = CreateShip();
-    SetShipForClientInput((uint32)id);
 }
 
 /**
@@ -169,27 +167,13 @@ void ShipManager::Update(float dt, std::vector<Net::ShipInput>& latestShipInputs
         ship.transform = T * (mat4)quat(vec3(0, 0, ship.rotationZ));
         ship.rotationZ = mix(ship.rotationZ, 0.0f, dt * ship.cameraSmoothFactor);
 
-        // update camera view transform
-        vec3 desiredCamPos = ship.position + vec3(ship.transform * vec4(0, ship.camOffsetY, -4.0f, 0));
-        ship.camPos = mix(ship.camPos, desiredCamPos, dt * ship.cameraSmoothFactor);
-
-        const float thrusterPosOffset = 0.365f;
-        ship.particleEmitterLeft->data.origin = glm::vec4(vec3(ship.position + (vec3(ship.transform[0]) * -thrusterPosOffset)) + (vec3(ship.transform[2]) * ship.emitterOffset), 1);
-        ship.particleEmitterLeft->data.dir = glm::vec4(glm::vec3(-ship.transform[2]), 0);
-        ship.particleEmitterRight->data.origin = glm::vec4(vec3(ship.position + (vec3(ship.transform[0]) * thrusterPosOffset)) + (vec3(ship.transform[2]) * ship.emitterOffset), 1);
-        ship.particleEmitterRight->data.dir = glm::vec4(glm::vec3(-ship.transform[2]), 0);
-    
-        float t = (ship.currentSpeed / ship.normalSpeed);
-        ship.particleEmitterLeft->data.startSpeed = 1.2 + (3.0f * t);
-        ship.particleEmitterLeft->data.endSpeed = 0.0f  + (3.0f * t);
-        ship.particleEmitterRight->data.startSpeed = 1.2 + (3.0f * t);
-        ship.particleEmitterRight->data.endSpeed = 0.0f + (3.0f * t);
-
         
-        ship.transform = {normalize(ship.transform[0]),
-                  normalize(ship.transform[1]),
-                  normalize(ship.transform[2]),
-                 ship.transform[3]};
+        ship.transform = {
+        	normalize(ship.transform[0]),
+            normalize(ship.transform[1]),
+            normalize(ship.transform[2]),
+            ship.transform[3]
+        };
         Physics::SetTransform(ship.colliderId, ship.transform);
     }
 
@@ -253,6 +237,28 @@ void ShipManager::CheckCollisions(std::vector<Net::ShipSnapshot>& currentSnapsho
                 currentSnapshot[state.physicsIdToSpaceId[(uint32)payload.collider].index].respawned = true;
             }
         }
+    }
+}
+
+void ShipManager::UpdateClient(float dt) {
+    // update camera view transform
+    for (auto& ship : state.spaceShips) {
+	    ship.transform = translate(ship.position) * (mat4)ship.orientation;
+	    vec3 desiredCamPos = ship.position + vec3(ship.transform * vec4(0, ship.camOffsetY, -4.0f, 0));
+	    ship.camPos = mix(ship.camPos, desiredCamPos, dt * ship.cameraSmoothFactor);
+
+	    // Particle system
+	    const float thrusterPosOffset = 0.365f;
+	    ship.particleEmitterLeft->data.origin = glm::vec4(vec3(ship.position + (vec3(ship.transform[0]) * -thrusterPosOffset)) + (vec3(ship.transform[2]) * ship.emitterOffset), 1);
+	    ship.particleEmitterLeft->data.dir = glm::vec4(glm::vec3(-ship.transform[2]), 0);
+	    ship.particleEmitterRight->data.origin = glm::vec4(vec3(ship.position + (vec3(ship.transform[0]) * thrusterPosOffset)) + (vec3(ship.transform[2]) * ship.emitterOffset), 1);
+	    ship.particleEmitterRight->data.dir = glm::vec4(glm::vec3(-ship.transform[2]), 0);
+
+	    float t = (ship.currentSpeed / ship.normalSpeed);
+	    ship.particleEmitterLeft->data.startSpeed = 1.2 + (3.0f * t);
+	    ship.particleEmitterLeft->data.endSpeed = 0.0f  + (3.0f * t);
+	    ship.particleEmitterRight->data.startSpeed = 1.2 + (3.0f * t);
+	    ship.particleEmitterRight->data.endSpeed = 0.0f + (3.0f * t);
     }
 }
 
@@ -321,6 +327,21 @@ SpaceId ShipManager::CreateShip() {
         RespawnShip(ship);
 		return ship.id;
 	}
+    return SpaceId::Invalid();
+}
+
+SpaceShip& ShipManager::CreateShip(SpaceId id) {
+    auto& ship = state.spaceShips[id.index];
+    if (!ship.active) {
+		ship.colliderId = Physics::CreateCollider(Physics::LoadColliderMesh("assets/space/spaceship_physics_scaled_down.glb"), glm::identity<mat4>(), 1);
+		state.physicsIdToSpaceId[(uint32)ship.colliderId] = ship.id;
+    }
+    ship.active = true; // Create reset functions for ships
+    Physics::SetActive(ship.colliderId, true);
+    ParticleSystem::Instance()->AddEmitter(ship.particleEmitterLeft);
+    ParticleSystem::Instance()->AddEmitter(ship.particleEmitterRight);
+    RespawnShip(ship);
+	return ship;
 }
 
 /**

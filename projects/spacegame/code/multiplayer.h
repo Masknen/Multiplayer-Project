@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 #include <vector>
 
 #include "protocol.h"
@@ -7,8 +8,8 @@
 namespace Net {
 
 	struct ShipSnapshot {
-		bool respawned = false;
-		bool shotABullet = false;
+		bool respawned : 1 = false;
+		bool shotABullet : 1 = false;
 		glm::vec3 position = {INFINITY, INFINITY, INFINITY};
 		glm::vec3 linearVelocity = {0.0f,0.0f,0.0f};
 		glm::quat orientation = glm::identity<glm::quat>();
@@ -30,6 +31,10 @@ namespace Net {
 	void Init();
 
 	bool& IsServer();
+
+	bool IsStarted();
+
+	char* GetIP();
 
 	std::vector<ShipSnapshot>& GetCurrentSnapshot();
 
@@ -59,10 +64,19 @@ namespace Net {
 	// Client
 	void ClientInputCapture();
 
+	// Client
+	void ClientPositionReceive(Protocol::Message& msg);
+
+	// Client
+	void ClientReSpawnReceive(Protocol::Message& msg);
+
 	// Server | runs on thread
 	void ServerUpdate();
 
 	//Server
 	void ServerInputReceive(Protocol::Message& msg);
+
+	//Server
+	void ServerTakeSnapshot();
 
 }
