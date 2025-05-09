@@ -31,5 +31,7 @@ private:
 	void RenderUI();
 
 	Display::Window* window;
+
+	bool IsServer = true;
 };
 } // namespace Game

@@ -262,18 +262,23 @@ SpaceGameApp::RenderUI()
         if (ImGui::InputInt("LightSphereId", (int*)&lightSphereId))
             Core::CVarWriteInt(r_draw_light_sphere_id, lightSphereId);
 
-        ImGui::Text(std::to_string(Net::GetTPS()).c_str());
+         ImGui::Separator();
+         ImGui::Separator();
+         ImGui::Separator();
 
         int index = Game::ShipManager::GetShipIndexForClientInput();
         if (ImGui::InputInt("Ship To Control", (int*)&index))
             Game::ShipManager::SetShipForClientInput(std::clamp(index, 0, 100));
 
-        if (!Net::IsStarted())
-			ImGui::Checkbox("Is Server", &Net::IsServer());
-        
+         ImGui::Separator();
 
+        // Check for choosing server or not
+        if (!Net::IsStarted())
+			ImGui::Checkbox("Is Server", &IsServer);
+        
+        // Button to start client or server
         if (!Net::IsStarted() && ImGui::Button("ENet Start")) {
-            if (Net::IsServer()) {
+            if (IsServer) {
                 Net::StartServer();
             }
             else {
@@ -281,21 +286,45 @@ SpaceGameApp::RenderUI()
             }
         }
 
-        if (Net::IsStarted() && Net::IsServer() && ImGui::Button("ENet Stop")) {
+        // Button to stop
+        if (Net::IsStarted() && IsServer && ImGui::Button("ENet Stop")) {
             Net::StopServer();
         }
-        if (!Net::IsServer())
-			ImGui::InputText("IP", Net::GetIP(), 20);
-        if (!Net::IsServer())
-			ImGui::InputText("Port", Net::GetPort(), 5);
 
-		if (!Net::IsServer() && ImGui::Button("Connect")) {
+        // Text field for IP address
+        if (!IsServer && Net::IsStarted())
+			ImGui::InputText("IP", Net::GetClientIP(), 20);
+        // Text field for Port
+        if (IsServer && !Net::IsStarted()) {
+			ImGui::InputText("Port", Net::GetServerPort(), 5);
+            memcpy(Net::GetClientPort(), Net::GetServerPort(), 5);
+        }
+        if (!IsServer && Net::IsStarted())
+			ImGui::InputText("Port", Net::GetClientPort(), 5);
+
+        // Connect button for client
+		if (!IsServer && Net::IsStarted() && ImGui::Button("Connect")) {
             Net::Connect();
         }
-        if (!Net::IsServer() && ImGui::Button("Disconnect")) {
+        // Disconnect button for client
+        if (!IsServer && Net::IsStarted() && ImGui::Button("Disconnect")) {
 	        Net::Disconnect();
         }
 
+        ImGui::Separator();
+
+		// Display all received positions and rotations
+        if (Net::IsStarted()) {
+	        for (const auto & ship : Game::ShipManager::GetAllSpaceShips()) {
+	            if (!ship.active) continue;
+	            glm::vec3 pos = Net::GetLatestPositions()[ship.id.index].position;
+	            glm::quat quat = Net::GetLatestPositions()[ship.id.index].orientation;
+                unsigned timeStamp = Net::GetLatestPositions()[ship.id.index].timeStamp;
+	            ImGui::Text("id:%d | %3.0f | %3.0f | %3.0f | TS: %u", ship.id.index, pos.x, pos.y, pos.z, timeStamp);
+	            ImGui::Text("id:%d | %3.1f | %3.1f | %3.1f | %3.1f", ship.id.index, quat.x, quat.y, quat.z, quat.w);
+                ImGui::Separator();
+	        }
+        }
         
         ImGui::End();
 

@@ -146,7 +146,7 @@ void ShipManager::Update(float dt, std::vector<Net::ShipInput>& latestShipInputs
         desiredVelocity = ship.transform * vec4(desiredVelocity, 0.0f);
         ship.linearVelocity = mix(ship.linearVelocity, desiredVelocity, dt * ship.accelerationFactor);
 
-        float rotX = shipInput.Right - shipInput.Left;
+        float rotX = shipInput.Left - shipInput.Right;
         float rotY = shipInput.PitchUp - shipInput.PitchDown;
         float rotZ = shipInput.RollRight - shipInput.RollLeft;
 
@@ -243,6 +243,8 @@ void ShipManager::CheckCollisions(std::vector<Net::ShipSnapshot>& currentSnapsho
 void ShipManager::UpdateClient(float dt) {
     // update camera view transform
     for (auto& ship : state.spaceShips) {
+        if (!ship.active) continue;
+
 	    ship.transform = translate(ship.position) * (mat4)ship.orientation;
 	    vec3 desiredCamPos = ship.position + vec3(ship.transform * vec4(0, ship.camOffsetY, -4.0f, 0));
 	    ship.camPos = mix(ship.camPos, desiredCamPos, dt * ship.cameraSmoothFactor);

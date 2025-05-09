@@ -8,6 +8,7 @@
 namespace Net {
 
 	struct ShipSnapshot {
+		unsigned timeStamp = 0;
 		bool respawned : 1 = false;
 		bool shotABullet : 1 = false;
 		glm::vec3 position = {INFINITY, INFINITY, INFINITY};
@@ -16,7 +17,7 @@ namespace Net {
 	};
 
 	struct ShipInput {
-		unsigned timeStamp;
+		unsigned timeStamp = 0;
 		bool Forward : 1;
 		bool Boost : 1;
 		bool Left : 1;
@@ -30,19 +31,18 @@ namespace Net {
 
 	void Init();
 
-	bool& IsServer();
-
 	bool IsStarted();
 
-	char* GetIP();
+	char* GetClientIP();
+	char* GetClientPort();
 
-	char* GetPort();
+	char* GetServerPort();
 
-	std::vector<ShipSnapshot>& GetCurrentSnapshot();
+	std::vector<ShipSnapshot>& GetServerCurrentSnapshot();
+	std::vector<ShipSnapshot>& GetClientCurrentSnapshot();
+	std::vector<ShipSnapshot>& GetLatestPositions();
 
-	const unsigned GetTPS();
-
-	void ServerReceive();
+	void ServerReceive(std::pair<unsigned, bool>* wantShoot);
 
 	void ClientReceive();
 
@@ -75,10 +75,16 @@ namespace Net {
 	// Server | runs on thread
 	void ServerUpdate();
 
+	// Server
+	void ServerSend();
+
 	//Server
-	void ServerInputReceive(Protocol::Message& msg);
+	void ServerInputReceive(Protocol::Message& msg, std::pair<unsigned, bool>* wantShoot);
 
 	//Server
 	void ServerTakeSnapshot();
+
+	//Client
+	void ClientTakeSnapshot();
 
 }

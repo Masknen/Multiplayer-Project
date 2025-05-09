@@ -211,7 +211,7 @@ void
 SetTransform(ColliderId collider, glm::mat4 const& transform)
 {
     assert(colliderPool.IsValid(collider));
-#if _DEBUG
+#if 0
     {
         // Only allows uniform scaling along all axes
         float x = glm::length(glm::vec3(transform[0]));
