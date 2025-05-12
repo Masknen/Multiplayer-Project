@@ -4,6 +4,8 @@
 //------------------------------------------------------------------------------
 #include "config.h"
 #include "spacegameapp.h"
+
+#include <algorithm>
 #include <cstring>
 #include "imgui.h"
 #include "render/renderdevice.h"
@@ -52,7 +54,7 @@ SpaceGameApp::Open()
 {
 	App::Open();
 	this->window = new Display::Window;
-    this->window->SetSize(2500/2, 2000/2);
+    this->window->SetSize(2560, 1440);
 
     if (this->window->Open())
 	{

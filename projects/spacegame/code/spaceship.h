@@ -1,7 +1,6 @@
 #pragma once
 #include "multiplayer.h"
 #include "render/model.h"
-#include "core/idpool.h"
 #include "render/physics.h"
 
 namespace Render
@@ -91,6 +90,8 @@ struct SpaceShip
     SpaceShip();
 };
 
+struct Bullet;
+
 namespace ShipManager {
 
     // Create the ShipManager
@@ -128,13 +129,17 @@ namespace ShipManager {
     // - Bullet -------------------------------------------------------------------------------------------
     
     // Shoot bullet
-    void ShootBullet(const SpaceShip& spaceShip);
+    std::pair<unsigned, unsigned> ShootBullet(const SpaceShip& spaceShip);
+    void                          ShootBullet(const glm::vec3& pos, const glm::vec3& dir, const float velocity);
+
+    std::vector<Bullet>& GetProjectiles();
 
 };
 
 struct Bullet {
     glm::vec3 position = {0,0,0};
     glm::vec3 direction = {0,0,0}; // If direction 0,0,0 bullet is inactive
+    float velocity = 25.0f;
 };
 
 }

@@ -17,6 +17,7 @@ namespace Net {
 	};
 
 	struct ShipInput {
+		std::pair<unsigned, unsigned> shootBulletsIndex;
 		unsigned timeStamp = 0;
 		bool Forward : 1;
 		bool Boost : 1;
@@ -32,6 +33,8 @@ namespace Net {
 	void Init();
 
 	bool IsStarted();
+	// Returns false if not started, essentially is server is started
+	bool IsServer();
 
 	char* GetClientIP();
 	char* GetClientPort();
@@ -68,9 +71,10 @@ namespace Net {
 
 	// Client
 	void ClientPositionReceive(Protocol::Message& msg);
-
 	// Client
 	void ClientReSpawnReceive(Protocol::Message& msg);
+	//Client
+	void ClientSpawnProjectileReceive(Protocol::Message& msg);
 
 	// Server | runs on thread
 	void ServerUpdate();

@@ -2,6 +2,7 @@
 #include "spaceship.h"
 
 #include "multiplayer.h"
+#include "core/idpool.h"
 #include "render/input/inputserver.h"
 #include "render/cameramanager.h"
 #include "render/physics.h"
@@ -116,8 +117,7 @@ void ShipManager::Reset() {
 * -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 */
 
-void ShipManager::Update(float dt, std::vector<Net::ShipInput>& latestShipInputs, std::vector<Net::ShipSnapshot>& currentSnapshot)
-{
+void ShipManager::Update(float dt, std::vector<Net::ShipInput>& latestShipInputs, std::vector<Net::ShipSnapshot>& currentSnapshot) {
     for (auto& ship : state.spaceShips) {
         if (!ship.active) continue;
         Net::ShipInput& shipInput = latestShipInputs[ship.id.index];
@@ -125,7 +125,7 @@ void ShipManager::Update(float dt, std::vector<Net::ShipInput>& latestShipInputs
         { // Shoot bullet
 	        if (shipInput.Shoot) {
 		        currentSnapshot[ship.id.index].shotABullet = true;
-                ShootBullet(ship);
+                shipInput.shootBulletsIndex = ShootBullet(ship);
 	        }
         }
 
@@ -183,7 +183,6 @@ void ShipManager::Update(float dt, std::vector<Net::ShipInput>& latestShipInputs
         if (bullet.direction == glm::vec3(0)) continue;
 
         bullet.position += bullet.direction * (state.bulletVelocity * dt);
-        float test = length(bullet.position);
 
         if (dot(bullet.position, bullet.position) > 10000.0f) {
             bullet.direction = glm::vec3(0);
@@ -195,9 +194,7 @@ void ShipManager::Update(float dt, std::vector<Net::ShipInput>& latestShipInputs
 * -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 */
 
-
-void ShipManager::CheckCollisions(std::vector<Net::ShipSnapshot>& currentSnapshot)
-{
+void ShipManager::CheckCollisions(std::vector<Net::ShipSnapshot>& currentSnapshot) {
     for (auto& ship : state.spaceShips) {
         if (!ship.active) continue;
 
@@ -220,7 +217,6 @@ void ShipManager::CheckCollisions(std::vector<Net::ShipSnapshot>& currentSnapsho
         }
     }
 
-
     // - Bullet -------------------------------------------------------------------------------------------
     for (auto& bullet : state.projectiles) {
         if (bullet.direction == glm::vec3(0)) continue;
@@ -239,6 +235,10 @@ void ShipManager::CheckCollisions(std::vector<Net::ShipSnapshot>& currentSnapsho
         }
     }
 }
+
+/**
+* -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+*/
 
 void ShipManager::UpdateClient(float dt) {
     // update camera view transform
@@ -262,6 +262,19 @@ void ShipManager::UpdateClient(float dt) {
 	    ship.particleEmitterRight->data.startSpeed = 1.2 + (3.0f * t);
 	    ship.particleEmitterRight->data.endSpeed = 0.0f + (3.0f * t);
     }
+
+
+    // Update client bullets
+    if (Net::IsServer()) return; // Skip updating positions if is server because this client and the server share memory
+    for (auto& bullet : state.projectiles) {
+        if (bullet.direction == glm::vec3(0)) continue;
+
+        bullet.position += bullet.direction * (bullet.velocity* dt);
+
+        if (dot(bullet.position, bullet.position) > 10000.0f) {
+            bullet.direction = glm::vec3(0);
+        }
+    }
 }
 
 /**
@@ -272,7 +285,7 @@ void ShipManager::RespawnShip(SpaceShip& ship) {
     int spawnPointIndex = Core::FastRandom() % 10;
     ship.position = state.spawnPoints[spawnPointIndex];
     ship.linearVelocity = {0,0,0};
-    ship.orientation = glm::identity<quat>();
+    ship.orientation = quatLookAt(normalize(ship.position + vec3(0,1,0)), {0,0,1});
     ship.camPos = ship.position - vec3(0,0,200);
 }
 
@@ -291,7 +304,6 @@ void ShipManager::Render() {
         Debug::DrawDebugText(pos, ship.position + (vec3)ship.transform[1], {1,1,1,1});
     }
 
-
     // - Bullet ---------------------------------------------------------------------------------------------
     for (const auto& bullet : state.projectiles) {
         if (bullet.direction == glm::vec3(0)) continue;
@@ -302,7 +314,6 @@ void ShipManager::Render() {
         rotmat[3] = {bullet.position, 1};
         RenderDevice::Draw(state.bulletModel, rotmat);
     }
-
 
     // - SpawnPoints ----------------------------------------------------------------------------------------
     for (int i = 0; i < 10; i++) {
@@ -331,7 +342,6 @@ SpaceId ShipManager::CreateShip() {
 	}
     return SpaceId::Invalid();
 }
-
 SpaceShip& ShipManager::CreateShip(SpaceId id) {
     auto& ship = state.spaceShips[id.index];
     if (!ship.active) {
@@ -391,12 +401,17 @@ int ShipManager::GetShipIndexForClientInput() {
 * -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 */
 
-void ShipManager::ShootBullet(const SpaceShip& spaceShip) {
+// Server
+std::pair<unsigned, unsigned> ShipManager::ShootBullet(const SpaceShip& spaceShip) {
     short n = -1;
+    std::pair<unsigned, unsigned> pair;
+    int i = -1;
     for (auto& bullet : state.projectiles) {
-        if (bullet.direction != glm::vec3(0)) continue;
+        i++;
+        if (bullet.direction != glm::vec3(0) || n > 2) continue;
 
-        if (n > 2) break;
+        if (n < 0) pair.first = i;
+        if (n > 0) pair.second = i;
 
         vec3 dir = spaceShip.transform[2];
         vec3 left = spaceShip.transform[0];
@@ -406,6 +421,23 @@ void ShipManager::ShootBullet(const SpaceShip& spaceShip) {
         n++;
         n++;
     }
+    return pair;
+}
+
+void ShipManager::ShootBullet(const glm::vec3& pos, const glm::vec3& dir, const float velocity) {
+    for (auto& bullet : state.projectiles) {
+        if (bullet.direction != glm::vec3(0)) continue;
+
+        bullet.position = pos;
+        bullet.direction = dir;
+        bullet.velocity = velocity;
+        printf("Bullet Shot\n");
+        break;
+    }
+}
+
+std::vector<Bullet>& ShipManager::GetProjectiles() {
+    return state.projectiles;
 }
 
 /**

@@ -14,7 +14,7 @@ namespace Net {
 	*/
 
 	// Not complete
-	ENetPacket* CreateENetPacket(const Protocol::Message& msg, uint32 enet_flag = ENET_PACKET_FLAG_RELIABLE) {
+	ENetPacket* CreateENetPacket(const Protocol::Message& msg, uint32 enet_flag = ENET_PACKET_FLAG_UNSEQUENCED) {
 		unsigned int size = 0;
 		switch (msg.type) {
 		case Protocol::Join:
@@ -38,7 +38,8 @@ namespace Net {
 		case Protocol::SpawnAsteroid:
 			size = sizeof(Protocol::SpawnAsteroidData);
 			break;
-		case Protocol::StartGame:
+		case Protocol::SpawnProjectile:
+			size = sizeof(Protocol::SpawnProjectileData);
 			break;
 
 		default:
@@ -128,6 +129,10 @@ namespace Net {
 		return (client.host != nullptr || server.host != nullptr);
 	}
 
+	bool IsServer() {
+		return server.host != nullptr;
+	}
+
 	char* GetClientIP() {
 		return client.ip;
 	}
@@ -174,7 +179,7 @@ namespace Net {
 				{
 					Protocol::JoinData joinData = {id.index};
 					auto joinMessage = CreateMessage(joinData, server.timeStamp, Protocol::Join);
-					auto joinPacket = CreateENetPacket(joinMessage);
+					auto joinPacket = CreateENetPacket(joinMessage, ENET_PACKET_FLAG_RELIABLE);
 					server.peerToShipId[server.event.peer] = id;
 					enet_peer_send(server.event.peer, 0, joinPacket);
 				}
@@ -184,7 +189,7 @@ namespace Net {
 					if (!ship.active || ship.id == id) continue;
 					Protocol::SpawnPlayerData SPD = {ship.id.index, ship.position, {ship.orientation.x, ship.orientation.y, ship.orientation.z, ship.orientation.w}};
 					auto message = CreateMessage(SPD, server.timeStamp, Protocol::SpawnPlayer);
-					auto packet = CreateENetPacket(message);
+					auto packet = CreateENetPacket(message, ENET_PACKET_FLAG_RELIABLE);
 					enet_peer_send(server.event.peer, 0, packet);
 				}
 
@@ -193,7 +198,7 @@ namespace Net {
 					auto& ship = Game::ShipManager::GetSpaceShip(id);
 					Protocol::SpawnPlayerData SPD = {id.index, ship.position, {ship.orientation.x, ship.orientation.y, ship.orientation.z, ship.orientation.w}};
 					auto message = CreateMessage(SPD, server.timeStamp, Protocol::SpawnPlayer);
-					auto packet = CreateENetPacket(message);
+					auto packet = CreateENetPacket(message, ENET_PACKET_FLAG_RELIABLE);
 					enet_host_broadcast(server.host, 0, packet);
 				}
 
@@ -205,7 +210,7 @@ namespace Net {
 				{
 					Protocol::DisconnectData Dis = {server.peerToShipId[server.event.peer].index};
 					auto msg = CreateMessage(Dis, server.timeStamp, Protocol::Disconnect);
-					auto packet = CreateENetPacket(msg);
+					auto packet = CreateENetPacket(msg, ENET_PACKET_FLAG_RELIABLE);
 					enet_host_broadcast(server.host, 0, packet);
 				}
 				Game::ShipManager::DestroyShip(server.peerToShipId[server.event.peer]);
@@ -256,6 +261,9 @@ namespace Net {
 				case Protocol::SpawnPlayer:
 					ClientReSpawnReceive(message);
 					break;
+				case Protocol::SpawnProjectile:
+					ClientSpawnProjectileReceive(message);
+					break;
 				}
 
 				enet_packet_destroy(client.event.packet);
@@ -278,8 +286,6 @@ namespace Net {
 			shipSnapshots.resize(10);
 		}
 
-
-		//enet_address_set_host(&state.address, "127.0.0.1");
 		server.address.host = ENET_HOST_ANY;
 		server.address.port = std::atoi(server.port);
 		
@@ -449,6 +455,7 @@ namespace Net {
 	void ClientPositionReceive(Protocol::Message& msg) {
 		auto PD = (Protocol::PositionData*)msg.data;
 		auto& ship = Game::ShipManager::GetSpaceShip((Game::SpaceId)PD->id);
+		if (client.latestReceivedPositions[PD->id].timeStamp > msg.timeStamp) return;
 		// Temp for when deadreckoning is active
 		ship.position = PD->Position;
 		ship.linearVelocity = PD->Velocity;
@@ -473,6 +480,13 @@ namespace Net {
 		client.latestReceivedPositions[SPD->id].position = SPD->Position;
 		client.latestReceivedPositions[SPD->id].linearVelocity = {0,0,0};
 		client.latestReceivedPositions[SPD->id].orientation = glm::quat(SPD->Rotation.w, SPD->Rotation.x, SPD->Rotation.y, SPD->Rotation.z);
+	}
+
+	void ClientSpawnProjectileReceive(Protocol::Message& msg) {
+		if (Net::IsServer()) return;
+		Protocol::SpawnProjectileData* SPD = (Protocol::SpawnProjectileData*)msg.data;
+		printf("Client: Shoot %3.0f %3.0f %3.0f\n", SPD->position.x,SPD->position.y,SPD->position.z);
+		Game::ShipManager::ShootBullet(SPD->position, SPD->direction, SPD->velocity);
 	}
 
 	/**
@@ -559,21 +573,40 @@ namespace Net {
 					{quat.x, quat.y, quat.z, quat.w}
 				};
 				auto message = CreateMessage(SPD, server.timeStamp, Protocol::SpawnPlayer);
-				auto packet = CreateENetPacket(message);
+				auto packet = CreateENetPacket(message, ENET_PACKET_FLAG_RELIABLE);
 				enet_host_broadcast(server.host, 0, packet);
+				continue; // IF died skip all else for this ship
 			}
-			else {
-				// Sends positions data.
-				glm::quat quat = server.snapshots[server.snapshotIndex][ship.id.index].orientation;
-				Protocol::PositionData PD = {
-					(uint32)ship.id,
-					server.snapshots[server.snapshotIndex][ship.id.index].position,
-					server.snapshots[server.snapshotIndex][ship.id.index].linearVelocity,
-					{quat.x, quat.y, quat.z, quat.w}
-				};
-				auto message = CreateMessage(PD, server.timeStamp, Protocol::Position);
+
+			// Sends positions data.
+			glm::quat quat = server.snapshots[server.snapshotIndex][ship.id.index].orientation;
+			Protocol::PositionData PD = {
+				(uint32)ship.id,
+				server.snapshots[server.snapshotIndex][ship.id.index].position,
+				server.snapshots[server.snapshotIndex][ship.id.index].linearVelocity,
+				{quat.x, quat.y, quat.z, quat.w}
+			};
+			auto message = CreateMessage(PD, server.timeStamp, Protocol::Position);
+			auto packet = CreateENetPacket(message);
+			enet_host_broadcast(server.host, 0, packet);
+			
+			if (server.snapshots[server.snapshotIndex][ship.id.index].shotABullet) { // Sends the postion and direction of the ship that fired the bullets
+				{
+				glm::vec3 pos = Game::ShipManager::GetProjectiles()[server.latestShipInput[ship.id.index].shootBulletsIndex.first].position;
+				glm::vec3 dir = Game::ShipManager::GetProjectiles()[server.latestShipInput[ship.id.index].shootBulletsIndex.first].direction;
+				Protocol::SpawnProjectileData SPD = {pos, dir, 25};
+				auto message = CreateMessage(SPD, server.timeStamp, Protocol::SpawnProjectile);
 				auto packet = CreateENetPacket(message);
 				enet_host_broadcast(server.host, 0, packet);
+				}
+				{
+				glm::vec3 pos = Game::ShipManager::GetProjectiles()[server.latestShipInput[ship.id.index].shootBulletsIndex.second].position;
+				glm::vec3 dir = Game::ShipManager::GetProjectiles()[server.latestShipInput[ship.id.index].shootBulletsIndex.second].direction;
+				Protocol::SpawnProjectileData SPD = {pos, dir, 25};
+				auto message = CreateMessage(SPD, server.timeStamp, Protocol::SpawnProjectile);
+				auto packet = CreateENetPacket(message);
+				enet_host_broadcast(server.host, 0, packet);
+				}
 			}
 		}
 		enet_host_flush(server.host);
@@ -595,6 +628,7 @@ namespace Net {
 			wantShoot[((Game::SpaceId)CID->id).index].second = wantShoot[((Game::SpaceId)CID->id).index].second ? true : CID->Shoot;
 
 		ShipInput SI = {
+			{0,0},
 			msg.timeStamp,
 			CID->Forward,
 			CID->Boost,
