@@ -184,7 +184,6 @@ SpaceGameApp::Run()
 
     // Setup spaceship --------------------------------------------------------
     ShipManager::Create();
-    ShipManager::SetShipForClientInput((uint32)ShipManager::CreateShip());
     
     
 

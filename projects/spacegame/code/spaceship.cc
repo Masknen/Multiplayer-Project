@@ -1,62 +1,57 @@
 #include "config.h"
 #include "spaceship.h"
-
 #include "multiplayer.h"
-#include "core/idpool.h"
-#include "render/input/inputserver.h"
-#include "render/cameramanager.h"
-#include "render/physics.h"
-#include "render/debugrender.h"
-#include "render/particlesystem.h"
-#include "core/random.h"
 
-using namespace Input;
+#include "core/random.h"
+#include "render/cameramanager.h"
+#include "render/debugrender.h"
+#include "render/model.h"
+#include "render/particlesystem.h"
+#include "render/renderdevice.h"
+
 using namespace glm;
 using namespace Render;
 
 namespace Game
 {
-struct State {
-    const glm::vec3 colliderEndPoints[8] = {
-        glm::vec3(-1.10657, -0.480347, -0.346542),  // right wing
-        glm::vec3(1.10657, -0.480347, -0.346542),  // left wing
-        glm::vec3(-0.342382, 0.25109, -0.010299),   // right top
-        glm::vec3(0.342382, 0.25109, -0.010299),   // left top
-        glm::vec3(-0.285614, -0.10917, 0.869609), // right front
-        glm::vec3(0.285614, -0.10917, 0.869609), // left front
-        glm::vec3(-0.279064, -0.10917, -0.98846),   // right back
-        glm::vec3(0.279064, -0.10917, -0.98846)   // right back
-    };
+static World state;
 
-    const glm::vec3 spawnPoints[10] = {
-        vec3(0.0f,0.0f,0.0f),
-        vec3(2.5f,-1.5f,25.0f),
-        vec3(13.0f,24.0f,-7.4f),
-        vec3(-29.0f,4.5f,-16.5f),
-        vec3(18.0f,-12.0f,-22.5f),
-        vec3(8.0f,-20.0f,-1.0f),
-        vec3(-23.0f,-23.0f,7.0f),
-        vec3(-20.0f,24.0f,19.0f),
-        vec3(-25.0f,-40.0f,-35.0f),
-        vec3(-27.0f,2.0f,8.5f)
-    };
-    
-    Render::ModelId model;
-    SpaceId shipForInput = SpaceId::Invalid();
-    Camera* cam = nullptr;
-    Input::Keyboard* kbd = nullptr;
+/**
+* -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+*/
 
-    Util::IdPool<SpaceId> spaceShipIds;
-    std::vector<SpaceShip> spaceShips;
-    std::unordered_map<uint32, SpaceId> physicsIdToSpaceId;
+const float bulletVelocity = 25.0f;
 
+// Models to render
+static Render::ModelId shipModel;
+static ModelId bulletModel;
 
-    // - Bullet -------------------------------------------------------------------------------------------
-    const float bulletVelocity = 25.0f;
-    ModelId bulletModel;
-    std::vector<Bullet> projectiles;
+static SpaceId shipForInput = SpaceId::Invalid();
+
+static std::unordered_map<uint32, SpaceId> physicsIdToSpaceId;
+
+static const glm::vec3 colliderEndPoints[8] = {
+    glm::vec3(-1.10657, -0.480347, -0.346542),  // right wing
+    glm::vec3(1.10657, -0.480347, -0.346542),  // left wing
+    glm::vec3(-0.342382, 0.25109, -0.010299),   // right top
+    glm::vec3(0.342382, 0.25109, -0.010299),   // left top
+    glm::vec3(-0.285614, -0.10917, 0.869609), // right front
+    glm::vec3(0.285614, -0.10917, 0.869609), // left front
+    glm::vec3(-0.279064, -0.10917, -0.98846),   // right back
+    glm::vec3(0.279064, -0.10917, -0.98846)   // right back
 };
-static State state;
+static const glm::vec3 spawnPoints[10] = {
+    vec3(0.0f,0.0f,0.0f),
+    vec3(2.5f,-1.5f,25.0f),
+    vec3(13.0f,24.0f,-7.4f),
+    vec3(-29.0f,4.5f,-16.5f),
+    vec3(18.0f,-12.0f,-22.5f),
+    vec3(8.0f,-20.0f,-1.0f),
+    vec3(-23.0f,-23.0f,7.0f),
+    vec3(-20.0f,24.0f,19.0f),
+    vec3(-25.0f,-40.0f,-35.0f),
+    vec3(-27.0f,2.0f,8.5f)
+};
 
 /**
 * -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -93,17 +88,29 @@ SpaceShip::SpaceShip()
 */
 
 
+World& ShipManager::Instance() {
+    return state;
+}
 
-void ShipManager::Create() 
-{
-    state.cam = CameraManager::GetCamera(CAMERA_MAIN);
-    state.kbd = Input::GetDefaultKeyboard();
+void ShipManager::Create() {
     state.spaceShips.resize(10);
-    state.model = LoadModel("assets/space/spaceship.glb");
+    shipModel = LoadModel("assets/space/spaceship.glb");
 
     // - Bullet -------------------------------------------------------------------------------------------
-    state.bulletModel = LoadModel("assets/space/laser.glb");
     state.projectiles.resize(1000);
+    bulletModel = LoadModel("assets/space/laser.glb");
+}
+
+World ShipManager::Create(int bulletAlloc) {
+    World world;
+    for (auto ship : state.spaceShips) {
+	    world.spaceShips.push_back(ship);
+    }
+
+    // - Bullet -------------------------------------------------------------------------------------------
+    world.projectiles.resize(bulletAlloc);
+
+    return world;
 }
 
 void ShipManager::Reset() {
@@ -117,15 +124,15 @@ void ShipManager::Reset() {
 * -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 */
 
-void ShipManager::Update(float dt, std::vector<Net::ShipInput>& latestShipInputs, std::vector<Net::ShipSnapshot>& currentSnapshot) {
-    for (auto& ship : state.spaceShips) {
+void ShipManager::Update(float dt, World& world, std::vector<Net::ShipInput>& latestShipInputs, std::vector<Net::ShipSnapshot>& currentSnapshot) {
+    for (auto& ship : world.spaceShips) {
         if (!ship.active) continue;
         Net::ShipInput& shipInput = latestShipInputs[ship.id.index];
 
         { // Shoot bullet
 	        if (shipInput.Shoot) {
 		        currentSnapshot[ship.id.index].shotABullet = true;
-                shipInput.shootBulletsIndex = ShootBullet(ship);
+                shipInput.shootBulletsIndex = ShootBullet(world, ship);
 	        }
         }
 
@@ -179,10 +186,10 @@ void ShipManager::Update(float dt, std::vector<Net::ShipInput>& latestShipInputs
 
 
     // - Bullet -------------------------------------------------------------------------------------------
-    for (auto& bullet : state.projectiles) {
+    for (auto& bullet : world.projectiles) {
         if (bullet.direction == glm::vec3(0)) continue;
 
-        bullet.position += bullet.direction * (state.bulletVelocity * dt);
+        bullet.position += bullet.direction * (bulletVelocity * dt);
 
         if (dot(bullet.position, bullet.position) > 10000.0f) {
             bullet.direction = glm::vec3(0);
@@ -194,12 +201,12 @@ void ShipManager::Update(float dt, std::vector<Net::ShipInput>& latestShipInputs
 * -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 */
 
-void ShipManager::CheckCollisions(std::vector<Net::ShipSnapshot>& currentSnapshot) {
-    for (auto& ship : state.spaceShips) {
+void ShipManager::CheckCollisions(World& world, std::vector<Net::ShipSnapshot>& currentSnapshot) {
+    for (auto& ship : world.spaceShips) {
         if (!ship.active) continue;
 
         glm::mat4 rotation = (glm::mat4)ship.orientation;
-        for (auto colliderEndPoint : state.colliderEndPoints) {
+        for (auto colliderEndPoint : colliderEndPoints) {
             glm::vec3 pos = ship.position;
             glm::vec3 dir = rotation * glm::vec4(glm::normalize(colliderEndPoint), 0.0f);
             float len = glm::length(colliderEndPoint);
@@ -218,7 +225,7 @@ void ShipManager::CheckCollisions(std::vector<Net::ShipSnapshot>& currentSnapsho
     }
 
     // - Bullet -------------------------------------------------------------------------------------------
-    for (auto& bullet : state.projectiles) {
+    for (auto& bullet : world.projectiles) {
         if (bullet.direction == glm::vec3(0)) continue;
         Physics::RaycastPayload payload = Physics::Raycast(bullet.position - normalize(bullet.direction),  normalize(bullet.direction), glm::length((bullet.position +  normalize(bullet.direction)) - (bullet.position -  normalize(bullet.direction))), 0);
 
@@ -228,9 +235,9 @@ void ShipManager::CheckCollisions(std::vector<Net::ShipSnapshot>& currentSnapsho
         if (payload.hit) {
             bullet.direction = {0,0,0};
 
-            if (state.physicsIdToSpaceId.contains((uint32)payload.collider)) {
-                RespawnShip(state.spaceShips[state.physicsIdToSpaceId[(uint32)payload.collider].index]);
-                currentSnapshot[state.physicsIdToSpaceId[(uint32)payload.collider].index].respawned = true;
+            if (physicsIdToSpaceId.contains((uint32)payload.collider)) {
+                RespawnShip(world.spaceShips[physicsIdToSpaceId[(uint32)payload.collider].index]);
+                currentSnapshot[physicsIdToSpaceId[(uint32)payload.collider].index].respawned = true;
             }
         }
     }
@@ -244,9 +251,14 @@ void ShipManager::UpdateClient(float dt) {
     // update camera view transform
     for (auto& ship : state.spaceShips) {
         if (!ship.active) continue;
+        Net::GetLatestPositions()[ship.id.index].time += dt; // Adds dt to time for use in projecting rotations and positions
+
+    	ProjectiveBlending(ship, dt);
 
 	    ship.transform = translate(ship.position) * (mat4)ship.orientation;
 	    vec3 desiredCamPos = ship.position + vec3(ship.transform * vec4(0, ship.camOffsetY, -4.0f, 0));
+
+
 	    ship.camPos = mix(ship.camPos, desiredCamPos, dt * ship.cameraSmoothFactor);
 
 	    // Particle system
@@ -265,11 +277,10 @@ void ShipManager::UpdateClient(float dt) {
 
 
     // Update client bullets
-    if (Net::IsServer()) return; // Skip updating positions if is server because this client and the server share memory
     for (auto& bullet : state.projectiles) {
         if (bullet.direction == glm::vec3(0)) continue;
 
-        bullet.position += bullet.direction * (bullet.velocity* dt);
+        bullet.position += bullet.direction * (bullet.velocity * dt); 
 
         if (dot(bullet.position, bullet.position) > 10000.0f) {
             bullet.direction = glm::vec3(0);
@@ -283,7 +294,7 @@ void ShipManager::UpdateClient(float dt) {
 
 void ShipManager::RespawnShip(SpaceShip& ship) {
     int spawnPointIndex = Core::FastRandom() % 10;
-    ship.position = state.spawnPoints[spawnPointIndex];
+    ship.position = spawnPoints[spawnPointIndex];
     ship.linearVelocity = {0,0,0};
     ship.orientation = quatLookAt(normalize(ship.position + vec3(0,1,0)), {0,0,1});
     ship.camPos = ship.position - vec3(0,0,200);
@@ -293,12 +304,39 @@ void ShipManager::RespawnShip(SpaceShip& ship) {
 * -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 */
 
+void ShipManager::ProjectiveBlending(SpaceShip& ship, float dt) {
+    vec3 A = (Net::GetClientCurrentSnapshot()[ship.id.index].linearVelocity - Net::GetClientPreviousSnapshot()[ship.id.index].linearVelocity) * 64.0f * 10.0f;
+
+    vec3 Vb = ship.linearVelocity + (Net::GetLatestPositions()[ship.id.index].linearVelocity - ship.linearVelocity) * (Net::GetLatestPositions()[ship.id.index].time / (float)Net::timeStep);
+
+    vec3 Pt = ship.position + (Vb * 10.0f * Net::GetLatestPositions()[ship.id.index].time) + 0.5f * (A * Net::GetLatestPositions()[ship.id.index].time * Net::GetLatestPositions()[ship.id.index].time);
+    vec3 Pp = Net::GetLatestPositions()[ship.id.index].position + Net::GetLatestPositions()[ship.id.index].linearVelocity * Net::GetLatestPositions()[ship.id.index].time * 10.0f + 0.5f * (A * Net::GetLatestPositions()[ship.id.index].time * Net::GetLatestPositions()[ship.id.index].time);
+
+    vec3 Qt;
+    if (Net::GetLatestPositions()[ship.id.index].time / (float)Net::timeStep < 1) {
+		Qt = Pt + (Pp - Pt)*(Net::GetLatestPositions()[ship.id.index].time / (float)Net::timeStep);
+		ship.orientation = glm::slerp(ship.orientation, Net::GetLatestPositions()[ship.id.index].orientation, Net::GetLatestPositions()[ship.id.index].time / (float)Net::timeStep);
+    }else {
+		Qt = Pp;
+		ship.orientation = Net::GetLatestPositions()[ship.id.index].orientation;
+
+    }
+    ship.position = Qt;
+
+
+}
+
+/**
+* -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+*/
+
 void ShipManager::Render() {
-    state.cam->view = lookAt(state.spaceShips[state.shipForInput.index].camPos, state.spaceShips[state.shipForInput.index].camPos + vec3(state.spaceShips[state.shipForInput.index].transform[2]), vec3(state.spaceShips[state.shipForInput.index].transform[1]));
+    if (shipForInput != SpaceId::Invalid())
+        CameraManager::GetCamera(CAMERA_MAIN)->view = lookAt(state.spaceShips[shipForInput.index].camPos, state.spaceShips[shipForInput.index].camPos + vec3(state.spaceShips[shipForInput.index].transform[2]), vec3(state.spaceShips[shipForInput.index].transform[1]));
 
     for (const auto& ship : state.spaceShips) {
         if (!ship.active) continue;
-        RenderDevice::Draw(state.model, ship.transform);
+        RenderDevice::Draw(shipModel, ship.transform);
         char pos[255];
         sprintf(pos, "%f %f %f", ship.position.x, ship.position.y, ship.position.z);
         Debug::DrawDebugText(pos, ship.position + (vec3)ship.transform[1], {1,1,1,1});
@@ -312,28 +350,39 @@ void ShipManager::Render() {
         float angle = acos(glm::dot(vec3(0,0,1), bullet.direction) / (glm::length(vec3(0,0,1)) * glm::length(bullet.direction)));
         glm::mat4 rotmat = glm::rotate(angle, v);
         rotmat[3] = {bullet.position, 1};
-        RenderDevice::Draw(state.bulletModel, rotmat);
+        RenderDevice::Draw(bulletModel, rotmat);
     }
 
     // - SpawnPoints ----------------------------------------------------------------------------------------
     for (int i = 0; i < 10; i++) {
-        Debug::DrawLine(state.spawnPoints[i] - vec3(1.0f, 0.0f, 0.0f), state.spawnPoints[i] + vec3(1.0f, 0.0f, 0.0f), 1, {0,0,1,1}, {0,0,1,1});
-        Debug::DrawLine(state.spawnPoints[i] - vec3(0.0f, 1.0f, 0.0f), state.spawnPoints[i] + vec3(0.0f, 1.0f, 0.0f), 1, {0,0,1,1}, {0,0,1,1});
-        Debug::DrawLine(state.spawnPoints[i] - vec3(0.0f, 0.0f, 1.0f), state.spawnPoints[i] + vec3(0.0f, 0.0f, 1.0f), 1, {0,0,1,1}, {0,0,1,1});
+        Debug::DrawLine(spawnPoints[i] - vec3(1.0f, 0.0f, 0.0f), spawnPoints[i] + vec3(1.0f, 0.0f, 0.0f), 1, {0,0,1,1}, {0,0,1,1});
+        Debug::DrawLine(spawnPoints[i] - vec3(0.0f, 1.0f, 0.0f), spawnPoints[i] + vec3(0.0f, 1.0f, 0.0f), 1, {0,0,1,1}, {0,0,1,1});
+        Debug::DrawLine(spawnPoints[i] - vec3(0.0f, 0.0f, 1.0f), spawnPoints[i] + vec3(0.0f, 0.0f, 1.0f), 1, {0,0,1,1}, {0,0,1,1});
     }
+
+    //for (const auto& snapshot : Net::GetClientSnapshot()) {
+	   // for (const auto& shipSnapshot : snapshot) {
+		  //  Debug::DrawBox(shipSnapshot.position, shipSnapshot.orientation, 1, {1,1,1,1}, Debug::WireFrame);
+	   // }
+    //}
+    for (auto& ship : state.spaceShips) {
+	    if (!ship.active) continue;
+		Debug::DrawBox(Net::GetLatestPositions()[ship.id.index].position, Net::GetLatestPositions()[ship.id.index].orientation, 1, {1,0,0,1}, Debug::WireFrame);
+    }
+
 }
 
 /**
 * -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 */
 
-SpaceId ShipManager::CreateShip() {
-	for (auto & ship : state.spaceShips) {
+SpaceId ShipManager::CreateShip(World& world) {
+	for (auto & ship : world.spaceShips) {
         if (ship.active) continue;
 
         ship.active = true; // Create reset functions for ships
         ship.colliderId = Physics::CreateCollider(Physics::LoadColliderMesh("assets/space/spaceship_physics_scaled_down.glb"), glm::identity<mat4>(), 1);
-        state.physicsIdToSpaceId[(uint32)ship.colliderId] = ship.id;
+        physicsIdToSpaceId[(uint32)ship.colliderId] = ship.id;
         Physics::SetActive(ship.colliderId, true);
         ParticleSystem::Instance()->AddEmitter(ship.particleEmitterLeft);
         ParticleSystem::Instance()->AddEmitter(ship.particleEmitterRight);
@@ -342,11 +391,11 @@ SpaceId ShipManager::CreateShip() {
 	}
     return SpaceId::Invalid();
 }
-SpaceShip& ShipManager::CreateShip(SpaceId id) {
-    auto& ship = state.spaceShips[id.index];
+SpaceShip& ShipManager::CreateShip(World& world, SpaceId id) {
+    auto& ship = world.spaceShips[id.index];
     if (!ship.active) {
 		ship.colliderId = Physics::CreateCollider(Physics::LoadColliderMesh("assets/space/spaceship_physics_scaled_down.glb"), glm::identity<mat4>(), 1);
-		state.physicsIdToSpaceId[(uint32)ship.colliderId] = ship.id;
+		physicsIdToSpaceId[(uint32)ship.colliderId] = ship.id;
     }
     ship.active = true; // Create reset functions for ships
     Physics::SetActive(ship.colliderId, true);
@@ -376,8 +425,7 @@ SpaceShip& ShipManager::GetSpaceShip(SpaceId id) {
     return state.spaceShips[id.index];
 }
 
-std::vector<SpaceShip>& ShipManager::GetAllSpaceShips()
-{
+std::vector<SpaceShip>& ShipManager::GetAllSpaceShips() {
     return state.spaceShips;
 }
 
@@ -386,7 +434,7 @@ std::vector<SpaceShip>& ShipManager::GetAllSpaceShips()
 */
 
 void ShipManager::SetShipForClientInput(unsigned int id) {
-    state.shipForInput = SpaceId::Create(id);
+    shipForInput = SpaceId::Create(id);
 }
 
 /**
@@ -394,7 +442,7 @@ void ShipManager::SetShipForClientInput(unsigned int id) {
 */
 
 int ShipManager::GetShipIndexForClientInput() {
-    return state.shipForInput.index;
+    return shipForInput.index;
 }
 
 /**
@@ -402,11 +450,11 @@ int ShipManager::GetShipIndexForClientInput() {
 */
 
 // Server
-std::pair<unsigned, unsigned> ShipManager::ShootBullet(const SpaceShip& spaceShip) {
+std::pair<unsigned, unsigned> ShipManager::ShootBullet(World& world, const SpaceShip& spaceShip) {
     short n = -1;
     std::pair<unsigned, unsigned> pair;
     int i = -1;
-    for (auto& bullet : state.projectiles) {
+    for (auto& bullet : world.projectiles) {
         i++;
         if (bullet.direction != glm::vec3(0) || n > 2) continue;
 
@@ -431,7 +479,6 @@ void ShipManager::ShootBullet(const glm::vec3& pos, const glm::vec3& dir, const 
         bullet.position = pos;
         bullet.direction = dir;
         bullet.velocity = velocity;
-        printf("Bullet Shot\n");
         break;
     }
 }

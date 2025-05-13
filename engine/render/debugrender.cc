@@ -85,8 +85,7 @@ void DrawLine(const glm::vec3& startPoint, const glm::vec3& endPoint, const floa
 void DrawBox(const glm::vec3& position, const glm::quat& rotation, const float scale, const glm::vec4& color, const RenderMode renderModes, const float lineWidth)
 {
 
-	glm::mat4 transform = glm::scale(glm::vec3(scale)) * (glm::mat4)rotation;
-	glm::translate(transform, position);
+	glm::mat4 transform = glm::translate(position) * (glm::mat4)rotation * glm::scale(glm::vec3(scale, scale, 0.0001f));
 	
 	BoxCommand* cmd = new BoxCommand();
 	cmd->shape = DebugShape::BOX;

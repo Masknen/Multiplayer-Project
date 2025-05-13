@@ -1,9 +1,10 @@
 #include "config.h"
 #include "multiplayer.h"
 #include <thread>
+#include <unordered_map>
+
 #include "spaceship.h"
 #include "enet/enet.h"
-#include "gtx/easing.hpp"
 #include "render/input/inputserver.h"
 #include "render/input/keyboard.h"
 
@@ -77,7 +78,7 @@ namespace Net {
 		unsigned timeStamp = 0;
 		unsigned snapshotIndex = 0;
 		std::vector<std::vector<ShipSnapshot>> snapshots; // Taken at fixed intervals on both client and server
-		std::vector<ShipSnapshot> latestReceivedPositions;
+		std::vector<ShipState> latestReceivedPositions;
 
 
 		ENetHost* host = NULL; // Local Client
@@ -88,8 +89,7 @@ namespace Net {
 		char ip[20] = "127.0.0.1";
 		char port[5] = "5337";
 
-		double acumulator = 0.0;
-		double timeStep = 1.0/64.0; // 64 updates per second
+		double accumulator = 0.0;
 	};
 
 	struct Server {
@@ -153,7 +153,15 @@ namespace Net {
 		return client.snapshots[client.snapshotIndex];
 	}
 
-	std::vector<ShipSnapshot>& GetLatestPositions() {
+	std::vector<ShipSnapshot>& GetClientPreviousSnapshot() {
+		return client.snapshots[(client.snapshotIndex + 127)%128];
+	}
+
+	std::vector<std::vector<ShipSnapshot>>& GetClientSnapshot()	{
+		return client.snapshots;
+	}
+
+	std::vector<ShipState>& GetLatestPositions() {
 		return client.latestReceivedPositions;
 	}
 
@@ -161,7 +169,7 @@ namespace Net {
 	* ------------------------------------------------------------------------------------------------
 	*/
 
-	void ServerReceive(std::pair<unsigned, bool>* wantShoot) {
+	void ServerReceive(std::pair<unsigned, bool>* wantShoot, Game::World& world) {
 		// Set Time for want shoot
 		for (int i = 0; i < 10; i++) {
 			if (wantShoot[i].second) {
@@ -175,7 +183,7 @@ namespace Net {
 				// A new client has connected and wants to know which ship he is and what position.
 				// Then send all other ships to new connected ship
 				// Send new ship id to client
-				auto id = Game::ShipManager::CreateShip();
+				auto id = Game::ShipManager::CreateShip(world);
 				{
 					Protocol::JoinData joinData = {id.index};
 					auto joinMessage = CreateMessage(joinData, server.timeStamp, Protocol::Join);
@@ -245,7 +253,7 @@ namespace Net {
 				case Protocol::Join:
 					{
 					auto joinData = (Protocol::JoinData*)message.data;
-					Game::ShipManager::CreateShip((Game::SpaceId)joinData->id);
+					Game::ShipManager::CreateShip(Game::ShipManager::Instance(), (Game::SpaceId)joinData->id);
 					Game::ShipManager::SetShipForClientInput(joinData->id);
 					}
 					break;
@@ -412,9 +420,9 @@ namespace Net {
 		// Save device inputs and create packet to send | Sends a packet every update
 		ClientInputCapture();
 
-		client.acumulator += dt;
-		if (client.acumulator >= client.timeStep) {
-			client.acumulator -= client.timeStep;
+		client.accumulator += dt;
+		if (client.accumulator >= timeStep) {
+			client.accumulator -= timeStep;
 			ClientTakeSnapshot();
 			client.snapshotIndex = ++client.snapshotIndex % 128;
 		}
@@ -426,6 +434,7 @@ namespace Net {
 	*/
 
 	void ClientInputCapture() {
+		if (Game::ShipManager::GetShipIndexForClientInput() == Game::SpaceId::Invalid().index) return;
 		Input::Keyboard* kbd = Input::GetDefaultKeyboard();
 		Protocol::ClientInputData CID = {
 			(uint32)Game::ShipManager::GetShipIndexForClientInput(),
@@ -456,21 +465,18 @@ namespace Net {
 		auto PD = (Protocol::PositionData*)msg.data;
 		auto& ship = Game::ShipManager::GetSpaceShip((Game::SpaceId)PD->id);
 		if (client.latestReceivedPositions[PD->id].timeStamp > msg.timeStamp) return;
-		// Temp for when deadreckoning is active
-		ship.position = PD->Position;
-		ship.linearVelocity = PD->Velocity;
-		ship.orientation = glm::quat(PD->Rotation.w, PD->Rotation.x, PD->Rotation.y, PD->Rotation.z);
 
 		// Real
 		client.latestReceivedPositions[PD->id].timeStamp = msg.timeStamp;
 		client.latestReceivedPositions[PD->id].position = PD->Position;
 		client.latestReceivedPositions[PD->id].linearVelocity = PD->Velocity;
 		client.latestReceivedPositions[PD->id].orientation = glm::quat(PD->Rotation.w, PD->Rotation.x, PD->Rotation.y, PD->Rotation.z);
+		client.latestReceivedPositions[PD->id].time = 0;
 	}
 
 	void ClientReSpawnReceive(Protocol::Message& msg) {
 		auto SPD = (Protocol::SpawnPlayerData*)msg.data;
-		auto& ship = Game::ShipManager::CreateShip((Game::SpaceId)SPD->id);
+		auto& ship = Game::ShipManager::CreateShip(Game::ShipManager::Instance(), (Game::SpaceId)SPD->id);
 		ship.position = SPD->Position;
 		ship.orientation = glm::quat(SPD->Rotation.w, SPD->Rotation.x, SPD->Rotation.y, SPD->Rotation.z);
 		ship.linearVelocity = {0,0,0};
@@ -480,12 +486,11 @@ namespace Net {
 		client.latestReceivedPositions[SPD->id].position = SPD->Position;
 		client.latestReceivedPositions[SPD->id].linearVelocity = {0,0,0};
 		client.latestReceivedPositions[SPD->id].orientation = glm::quat(SPD->Rotation.w, SPD->Rotation.x, SPD->Rotation.y, SPD->Rotation.z);
+		client.latestReceivedPositions[SPD->id].time = 0;
 	}
 
 	void ClientSpawnProjectileReceive(Protocol::Message& msg) {
-		if (Net::IsServer()) return;
 		Protocol::SpawnProjectileData* SPD = (Protocol::SpawnProjectileData*)msg.data;
-		printf("Client: Shoot %3.0f %3.0f %3.0f\n", SPD->position.x,SPD->position.y,SPD->position.z);
 		Game::ShipManager::ShootBullet(SPD->position, SPD->direction, SPD->velocity);
 	}
 
@@ -506,8 +511,7 @@ namespace Net {
 
 		// Allships
 
-		double acumulator = 0.0;
-		double timeStep = 1.0/64.0; // 64 updates per second
+		double acumulator = 0.0; // 64 updates per second
 		double t = 0.0;
 
 		std::pair<unsigned, bool> wantShoot[10];
@@ -522,30 +526,36 @@ namespace Net {
 		wantShoot[8].first = 0;
 		wantShoot[9].first = 0;
 
+		Game::World world = Game::ShipManager::Create(1000);
+		int sender = 0;
 		while (server.host != NULL) { // Server Gameloop
 			auto start = std::chrono::steady_clock::now();
 
 			if(acumulator >= timeStep) {
 				acumulator -= timeStep;
+				sender++;
 				// Reset snapshot
 				for (auto & snapshot : server.snapshots[server.snapshotIndex]) {
 					snapshot.respawned = false;
 					snapshot.shotABullet = false;
 				}
 
-				ServerReceive(wantShoot);
+				ServerReceive(wantShoot, world);
 
 				//CheckCollisions of all ships and send states to clients | only state is respawn. save current in the snapshot and the new position
-				Game::ShipManager::CheckCollisions(server.snapshots[server.snapshotIndex]);
+				Game::ShipManager::CheckCollisions(world, server.snapshots[server.snapshotIndex]);
 
 				//UpdateShipsIndividually from the input from packets
-				Game::ShipManager::Update(timeStep, server.latestShipInput, server.snapshots[server.snapshotIndex]);
+				Game::ShipManager::Update(timeStep, world, server.latestShipInput, server.snapshots[server.snapshotIndex]);
 
 				//Take Snapshot
-				ServerTakeSnapshot();
+				ServerTakeSnapshot(world);
 
 				//Sends packets to clients
-				ServerSend();
+				if (sender >= 1) {
+					ServerSend(world);
+					sender = 0;
+				}
 
 				//increment snapshot index
 				server.snapshotIndex = ++server.snapshotIndex % 128;
@@ -558,9 +568,9 @@ namespace Net {
 		}
 	}
 
-	void ServerSend() {
+	void ServerSend(Game::World& world) {
 		// Sends the snapshot to all clients
-		for (const auto & ship : Game::ShipManager::GetAllSpaceShips()) {
+		for (const auto & ship : world.spaceShips) {
 			if (!ship.active) continue;
 
 			
@@ -592,16 +602,16 @@ namespace Net {
 			
 			if (server.snapshots[server.snapshotIndex][ship.id.index].shotABullet) { // Sends the postion and direction of the ship that fired the bullets
 				{
-				glm::vec3 pos = Game::ShipManager::GetProjectiles()[server.latestShipInput[ship.id.index].shootBulletsIndex.first].position;
-				glm::vec3 dir = Game::ShipManager::GetProjectiles()[server.latestShipInput[ship.id.index].shootBulletsIndex.first].direction;
+				glm::vec3 pos = world.projectiles[server.latestShipInput[ship.id.index].shootBulletsIndex.first].position;
+				glm::vec3 dir = world.projectiles[server.latestShipInput[ship.id.index].shootBulletsIndex.first].direction;
 				Protocol::SpawnProjectileData SPD = {pos, dir, 25};
 				auto message = CreateMessage(SPD, server.timeStamp, Protocol::SpawnProjectile);
 				auto packet = CreateENetPacket(message);
 				enet_host_broadcast(server.host, 0, packet);
 				}
 				{
-				glm::vec3 pos = Game::ShipManager::GetProjectiles()[server.latestShipInput[ship.id.index].shootBulletsIndex.second].position;
-				glm::vec3 dir = Game::ShipManager::GetProjectiles()[server.latestShipInput[ship.id.index].shootBulletsIndex.second].direction;
+				glm::vec3 pos = world.projectiles[server.latestShipInput[ship.id.index].shootBulletsIndex.second].position;
+				glm::vec3 dir = world.projectiles[server.latestShipInput[ship.id.index].shootBulletsIndex.second].direction;
 				Protocol::SpawnProjectileData SPD = {pos, dir, 25};
 				auto message = CreateMessage(SPD, server.timeStamp, Protocol::SpawnProjectile);
 				auto packet = CreateENetPacket(message);
@@ -648,9 +658,9 @@ namespace Net {
 	* ------------------------------------------------------------------------------------------------
 	*/
 
-	void ServerTakeSnapshot() {
+	void ServerTakeSnapshot(Game::World& world) {
 		// Takes the snapshot of all active ships
-		for (const auto & ship : Game::ShipManager::GetAllSpaceShips()) {
+		for (const auto & ship : world.spaceShips) {
 			if (!ship.active) continue;
 			server.snapshots[server.snapshotIndex][ship.id.index].timeStamp = server.latestShipInput[ship.id.index].timeStamp;
 			server.snapshots[server.snapshotIndex][ship.id.index].position = ship.position;

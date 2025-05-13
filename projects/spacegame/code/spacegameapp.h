@@ -34,4 +34,6 @@ private:
 
 	bool IsServer = true;
 };
+
+
 } // namespace Game

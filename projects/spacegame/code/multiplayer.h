@@ -3,9 +3,16 @@
 #include <vector>
 
 #include "protocol.h"
+#include "spaceship.h"
 
+namespace Game
+{
+	struct World;
+}
 
 namespace Net {
+
+	const double timeStep = 1.0 / 64.0;
 
 	struct ShipSnapshot {
 		unsigned timeStamp = 0;
@@ -14,6 +21,15 @@ namespace Net {
 		glm::vec3 position = {INFINITY, INFINITY, INFINITY};
 		glm::vec3 linearVelocity = {0.0f,0.0f,0.0f};
 		glm::quat orientation = glm::identity<glm::quat>();
+	};
+
+	struct ShipState {
+		unsigned timeStamp = 0;
+		bool respawned : 1 = false;
+		glm::vec3 position = {INFINITY, INFINITY, INFINITY};
+		glm::vec3 linearVelocity = {0.0f,0.0f,0.0f};
+		glm::quat orientation = glm::identity<glm::quat>();
+		float time = 0;
 	};
 
 	struct ShipInput {
@@ -43,9 +59,12 @@ namespace Net {
 
 	std::vector<ShipSnapshot>& GetServerCurrentSnapshot();
 	std::vector<ShipSnapshot>& GetClientCurrentSnapshot();
-	std::vector<ShipSnapshot>& GetLatestPositions();
+	std::vector<ShipSnapshot>& GetClientPreviousSnapshot();
+	std::vector<std::vector<ShipSnapshot>>& GetClientSnapshot();
 
-	void ServerReceive(std::pair<unsigned, bool>* wantShoot);
+	std::vector<ShipState>& GetLatestPositions();
+
+	void ServerReceive(std::pair<unsigned, bool>* wantShoot, Game::World& world);
 
 	void ClientReceive();
 
@@ -80,13 +99,13 @@ namespace Net {
 	void ServerUpdate();
 
 	// Server
-	void ServerSend();
+	void ServerSend(Game::World& world);
 
 	//Server
 	void ServerInputReceive(Protocol::Message& msg, std::pair<unsigned, bool>* wantShoot);
 
 	//Server
-	void ServerTakeSnapshot();
+	void ServerTakeSnapshot(Game::World& world);
 
 	//Client
 	void ClientTakeSnapshot();

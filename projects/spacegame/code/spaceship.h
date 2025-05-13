@@ -1,7 +1,12 @@
 #pragma once
-#include "multiplayer.h"
-#include "render/model.h"
+#include "core/idpool.h"
 #include "render/physics.h"
+
+namespace Net
+{
+	struct ShipInput;
+	struct ShipSnapshot;
+}
 
 namespace Render
 {
@@ -72,7 +77,7 @@ struct SpaceShip
 
     glm::vec3 camPos = glm::vec3(0, 1.0f, -2.0f);
     const float camOffsetY = 1.0f;
-    const float cameraSmoothFactor = 10.0f;
+    const float cameraSmoothFactor = 5.0f;
 
 
     float currentSpeed = 0.0f;
@@ -90,20 +95,36 @@ struct SpaceShip
     SpaceShip();
 };
 
-struct Bullet;
+struct Bullet {
+    glm::vec3 position = {0,0,0};
+    glm::vec3 direction = {0,0,0}; // If direction 0,0,0 bullet is inactive
+    float velocity = 25.0f;
+};
+
+struct World {
+	Util::IdPool<SpaceId> spaceShipIds;
+
+    std::vector<SpaceShip> spaceShips;
+    // - Bullet -------------------------------------------------------------------------------------------
+    std::vector<Bullet> projectiles;
+};
 
 namespace ShipManager {
 
+    // the Client Instance
+    World& Instance();
+
     // Create the ShipManager
     void Create();
+    World Create(int bulletAlloc);
 
-    // Resets all the ships | Destroys every ship and creates a single ship that the user controlls
+    // Resets all the ships | Destroys every ship
     void Reset();
 
     // Creates a ship and adds it to the vector
-    SpaceId CreateShip();
+    SpaceId CreateShip(World& state);
     // Creates a ship with this id or resets the ship with this id
-    SpaceShip& CreateShip(SpaceId id);
+    SpaceShip& CreateShip(World& state, SpaceId id);
     void DestroyShip(SpaceId id);
     SpaceShip& GetSpaceShip(SpaceId id);
 
@@ -115,12 +136,14 @@ namespace ShipManager {
 
     // Updates All The ships
     // For server | Physics update?
-    void Update(float dt, std::vector<Net::ShipInput>& latestShipInputs, std::vector<Net::ShipSnapshot>& currentSnapshot);
-    void CheckCollisions(std::vector<Net::ShipSnapshot>& currentSnapshot);
+    void Update(float dt, World& state, std::vector<Net::ShipInput>& latestShipInputs, std::vector<Net::ShipSnapshot>& currentSnapshot);
+    void CheckCollisions(World& state, std::vector<Net::ShipSnapshot>& currentSnapshot);
 
     void UpdateClient(float dt);
 
     void RespawnShip(SpaceShip& ship);
+
+    void ProjectiveBlending(SpaceShip& ship, float dt);
 
     // Renders All the ships
     void Render();
@@ -129,17 +152,13 @@ namespace ShipManager {
     // - Bullet -------------------------------------------------------------------------------------------
     
     // Shoot bullet
-    std::pair<unsigned, unsigned> ShootBullet(const SpaceShip& spaceShip);
+    std::pair<unsigned, unsigned> ShootBullet(World& state, const SpaceShip& spaceShip);
     void                          ShootBullet(const glm::vec3& pos, const glm::vec3& dir, const float velocity);
 
     std::vector<Bullet>& GetProjectiles();
 
 };
 
-struct Bullet {
-    glm::vec3 position = {0,0,0};
-    glm::vec3 direction = {0,0,0}; // If direction 0,0,0 bullet is inactive
-    float velocity = 25.0f;
-};
+
 
 }
