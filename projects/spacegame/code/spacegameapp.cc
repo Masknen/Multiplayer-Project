@@ -320,8 +320,12 @@ SpaceGameApp::RenderUI()
 	            if (!ship.active) continue;
 	            glm::vec3 pos = Net::GetLatestPositions()[ship.id.index].position;
 	            glm::quat quat = Net::GetLatestPositions()[ship.id.index].orientation;
-                unsigned timeStamp = Net::GetLatestPositions()[ship.id.index].timeStamp;
-	            ImGui::Text("id:%d | %3.0f | %3.0f | %3.0f | TS: %u", ship.id.index, pos.x, pos.y, pos.z, timeStamp);
+
+                unsigned t1 = Net::GetClientPreviousSnapshot()[ship.id.index].timeStamp;
+                unsigned t2 = Net::GetLatestPositions()[ship.id.index].clientTimeStamp;
+                int timeStamp = t1 - t2;
+
+	            ImGui::Text("id:%d | %3.0f | %3.0f | %3.0f | TS dif between server & client: %i", ship.id.index, pos.x, pos.y, pos.z, timeStamp);
 	            ImGui::Text("id:%d | %3.1f | %3.1f | %3.1f | %3.1f", ship.id.index, quat.x, quat.y, quat.z, quat.w);
                 ImGui::Separator();
 	        }

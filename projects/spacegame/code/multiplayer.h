@@ -24,7 +24,8 @@ namespace Net {
 	};
 
 	struct ShipState {
-		unsigned timeStamp = 0;
+		unsigned serverTimeStamp = 0;
+		unsigned clientTimeStamp = 0;
 		bool respawned : 1 = false;
 		glm::vec3 position = {INFINITY, INFINITY, INFINITY};
 		glm::vec3 linearVelocity = {0.0f,0.0f,0.0f};

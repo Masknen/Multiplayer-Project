@@ -8,6 +8,8 @@
 #include "render/model.h"
 #include "render/particlesystem.h"
 #include "render/renderdevice.h"
+#include "render/input/inputserver.h"
+#include "render/input/keyboard.h"
 
 using namespace glm;
 using namespace Render;
@@ -243,6 +245,81 @@ void ShipManager::CheckCollisions(World& world, std::vector<Net::ShipSnapshot>& 
     }
 }
 
+void InputPrediction(SpaceShip& ship, float dt) {
+    Input::Keyboard* kbd = Input::GetDefaultKeyboard();
+	Net::ShipInput shipInput = {
+		{0,0},
+		0,
+		kbd->held[Input::Key::W],
+		kbd->held[Input::Key::Shift],
+        kbd->held[Input::Key::Left],
+        kbd->held[Input::Key::Right],
+        kbd->held[Input::Key::A],
+        kbd->held[Input::Key::D],
+        kbd->held[Input::Key::Down],
+        kbd->held[Input::Key::Up],
+        kbd->held[Input::Key::Space],
+	};
+
+	//TODO
+    //{ // Shoot bullet
+    //    if (shipInput.Shoot) {
+	//        currentSnapshot[ship.id.index].shotABullet = true;
+    //        shipInput.shootBulletsIndex = ShootBullet(world, ship);
+    //    }
+    //}
+
+
+    if (shipInput.Forward) {
+        if (shipInput.Boost) {
+			ship.currentSpeed = mix(ship.currentSpeed, ship.boostSpeed, std::min(1.0f, dt * 30.0f));
+        }
+        else {
+			ship.currentSpeed = mix(ship.currentSpeed, ship.normalSpeed, std::min(1.0f, dt * 90.0f));
+        }
+    }
+    else {
+        ship.currentSpeed = 0;
+    }
+
+    vec3 desiredVelocity = vec3(0, 0, ship.currentSpeed);
+    desiredVelocity = ship.transform * vec4(desiredVelocity, 0.0f);
+    ship.linearVelocity = mix(ship.linearVelocity, desiredVelocity, dt * ship.accelerationFactor);
+
+    float rotX = shipInput.Left - shipInput.Right;
+    float rotY = shipInput.PitchUp - shipInput.PitchDown;
+    float rotZ = shipInput.RollRight - shipInput.RollLeft;
+
+    ship.position += ship.linearVelocity * dt * 10.0f;
+
+    const float rotationSpeed = 1.8f * dt;
+    ship.rotXSmooth = mix(ship.rotXSmooth, rotX * rotationSpeed, dt * ship.cameraSmoothFactor);
+    ship.rotYSmooth = mix(ship.rotYSmooth, rotY * rotationSpeed, dt * ship.cameraSmoothFactor);
+    ship.rotZSmooth = mix(ship.rotZSmooth, rotZ * rotationSpeed, dt * ship.cameraSmoothFactor);
+
+    quat localOrientation = quat(vec3(-ship.rotYSmooth, ship.rotXSmooth, ship.rotZSmooth));
+
+    ship.orientation = ship.orientation * localOrientation;
+    ship.rotationZ -= ship.rotXSmooth;
+    ship.rotationZ = clamp(ship.rotationZ, -45.0f, 45.0f);
+
+    mat4 T = translate(ship.position) * (mat4)ship.orientation;
+    ship.transform = T * (mat4)quat(vec3(0, 0, ship.rotationZ));
+    ship.rotationZ = mix(ship.rotationZ, 0.0f, dt * ship.cameraSmoothFactor);
+
+    auto latestPositions = Net::GetLatestPositions()[ship.id.index];
+    float dst = distance(latestPositions.position, ship.position);
+
+    int currentTimeStamp = Net::GetClientPreviousSnapshot()[ship.id.index].timeStamp;
+    // The clients time stamp when it recieved a packet from the server
+    int ReceivedTimeStamp = latestPositions.clientTimeStamp;
+
+    if ((currentTimeStamp - ReceivedTimeStamp) < 1 && dst > 0.5f || dst > 1.5f){
+	    ship.position =  mix(ship.position, latestPositions.position, dt*10.0f);
+    }
+    if ((currentTimeStamp - ReceivedTimeStamp) < 1 && dot(latestPositions.orientation, ship.orientation) < 1.0f) ship.orientation = slerp(ship.orientation, latestPositions.orientation, dt*10.0f);
+}
+
 /**
 * -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 */
@@ -253,26 +330,31 @@ void ShipManager::UpdateClient(float dt) {
         if (!ship.active) continue;
         Net::GetLatestPositions()[ship.id.index].time += dt; // Adds dt to time for use in projecting rotations and positions
 
-    	ProjectiveBlending(ship, dt);
 
-	    ship.transform = translate(ship.position) * (mat4)ship.orientation;
-	    vec3 desiredCamPos = ship.position + vec3(ship.transform * vec4(0, ship.camOffsetY, -4.0f, 0));
+        if (ship.id == shipForInput)
+			InputPrediction(ship, dt);
+        else
+    		ProjectiveBlending(ship, dt);
 
+		{
+		    ship.transform = translate(ship.position) * (mat4)ship.orientation;
+		    vec3 desiredCamPos = ship.position + vec3(ship.transform * vec4(0, ship.camOffsetY, -4.0f, 0));
 
-	    ship.camPos = mix(ship.camPos, desiredCamPos, dt * ship.cameraSmoothFactor);
+		    ship.camPos = mix(ship.camPos, desiredCamPos, dt * ship.cameraSmoothFactor);
 
-	    // Particle system
-	    const float thrusterPosOffset = 0.365f;
-	    ship.particleEmitterLeft->data.origin = glm::vec4(vec3(ship.position + (vec3(ship.transform[0]) * -thrusterPosOffset)) + (vec3(ship.transform[2]) * ship.emitterOffset), 1);
-	    ship.particleEmitterLeft->data.dir = glm::vec4(glm::vec3(-ship.transform[2]), 0);
-	    ship.particleEmitterRight->data.origin = glm::vec4(vec3(ship.position + (vec3(ship.transform[0]) * thrusterPosOffset)) + (vec3(ship.transform[2]) * ship.emitterOffset), 1);
-	    ship.particleEmitterRight->data.dir = glm::vec4(glm::vec3(-ship.transform[2]), 0);
+		    // Particle system
+		    const float thrusterPosOffset = 0.365f;
+		    ship.particleEmitterLeft->data.origin = glm::vec4(vec3(ship.position + (vec3(ship.transform[0]) * -thrusterPosOffset)) + (vec3(ship.transform[2]) * ship.emitterOffset), 1);
+		    ship.particleEmitterLeft->data.dir = glm::vec4(glm::vec3(-ship.transform[2]), 0);
+		    ship.particleEmitterRight->data.origin = glm::vec4(vec3(ship.position + (vec3(ship.transform[0]) * thrusterPosOffset)) + (vec3(ship.transform[2]) * ship.emitterOffset), 1);
+		    ship.particleEmitterRight->data.dir = glm::vec4(glm::vec3(-ship.transform[2]), 0);
 
-	    float t = (ship.currentSpeed / ship.normalSpeed);
-	    ship.particleEmitterLeft->data.startSpeed = 1.2 + (3.0f * t);
-	    ship.particleEmitterLeft->data.endSpeed = 0.0f  + (3.0f * t);
-	    ship.particleEmitterRight->data.startSpeed = 1.2 + (3.0f * t);
-	    ship.particleEmitterRight->data.endSpeed = 0.0f + (3.0f * t);
+		    float t = (ship.currentSpeed / ship.normalSpeed);
+		    ship.particleEmitterLeft->data.startSpeed = 1.2 + (3.0f * t);
+		    ship.particleEmitterLeft->data.endSpeed = 0.0f  + (3.0f * t);
+		    ship.particleEmitterRight->data.startSpeed = 1.2 + (3.0f * t);
+		    ship.particleEmitterRight->data.endSpeed = 0.0f + (3.0f * t);
+        }
     }
 
 

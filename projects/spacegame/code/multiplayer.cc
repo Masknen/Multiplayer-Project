@@ -373,7 +373,7 @@ namespace Net {
 			exit(EXIT_FAILURE);
 		}
 
-		if (enet_host_service(client.host, &client.event, 5000) > 0 && client.event.type == ENET_EVENT_TYPE_CONNECT) {
+		if (enet_host_service(client.host, &client.event, 8000) > 0 && client.event.type == ENET_EVENT_TYPE_CONNECT) {
 			printf("%s: Connection succeeded\n", "Client");
 		}
 		else {
@@ -464,10 +464,11 @@ namespace Net {
 	void ClientPositionReceive(Protocol::Message& msg) {
 		auto PD = (Protocol::PositionData*)msg.data;
 		auto& ship = Game::ShipManager::GetSpaceShip((Game::SpaceId)PD->id);
-		if (client.latestReceivedPositions[PD->id].timeStamp > msg.timeStamp) return;
+		if (client.latestReceivedPositions[PD->id].serverTimeStamp > msg.timeStamp) return;
 
 		// Real
-		client.latestReceivedPositions[PD->id].timeStamp = msg.timeStamp;
+		client.latestReceivedPositions[PD->id].serverTimeStamp = msg.timeStamp;
+		client.latestReceivedPositions[PD->id].clientTimeStamp = client.timeStamp;
 		client.latestReceivedPositions[PD->id].position = PD->Position;
 		client.latestReceivedPositions[PD->id].linearVelocity = PD->Velocity;
 		client.latestReceivedPositions[PD->id].orientation = glm::quat(PD->Rotation.w, PD->Rotation.x, PD->Rotation.y, PD->Rotation.z);
@@ -481,7 +482,8 @@ namespace Net {
 		ship.orientation = glm::quat(SPD->Rotation.w, SPD->Rotation.x, SPD->Rotation.y, SPD->Rotation.z);
 		ship.linearVelocity = {0,0,0};
 
-		client.latestReceivedPositions[SPD->id].timeStamp = msg.timeStamp;
+		client.latestReceivedPositions[SPD->id].serverTimeStamp = msg.timeStamp;
+		client.latestReceivedPositions[SPD->id].clientTimeStamp = client.timeStamp;
 		client.latestReceivedPositions[SPD->id].respawned = true;
 		client.latestReceivedPositions[SPD->id].position = SPD->Position;
 		client.latestReceivedPositions[SPD->id].linearVelocity = {0,0,0};
@@ -499,17 +501,6 @@ namespace Net {
 	*/
 
 	void ServerUpdate() {
-		// Setup an empty world
-		// I guess copies of asteroids but only the physics is needed
-		// Then I guess I dont really need copies here becuase we already have them in memory from the client
-		// and the asteroids dont move so i can just use the physics and it should just work.
-		// problem with ships becuase the server computer will have both the clients states and the server states of the ship collider. Should I just move them to the correct position in the start of the each of their updates but then "races" might happen.
-		// Need "special" ship colliders for the server. choose a mask for the server colliders i guess.
-		// The server should check if ships are in asteroids or shot by bullets, thats all. So a server collider for ships and server bullets is needed but the asteroid can stay as they are.
-		// Because this client is so close to the server there should essentially be no delay and therefore i can use the same colliders for the server and client no duplicates needed. test this first
-		// For now just make the server and client then you will see if the client who has the server comes across problems then create either copies of the ships for the server or/and server functions for the updates
-
-		// Allships
 
 		double acumulator = 0.0; // 64 updates per second
 		double t = 0.0;
@@ -678,12 +669,11 @@ namespace Net {
 		for (const auto & ship : Game::ShipManager::GetAllSpaceShips()) {
 			if (!ship.active) continue;
 
-			client.snapshots[server.snapshotIndex][ship.id.index].timeStamp = client.latestReceivedPositions[ship.id.index].timeStamp;
+			client.snapshots[client.snapshotIndex][ship.id.index].timeStamp = client.timeStamp;
 			client.snapshots[client.snapshotIndex][ship.id.index].position = ship.position;
 			client.snapshots[client.snapshotIndex][ship.id.index].linearVelocity = ship.linearVelocity;
 			client.snapshots[client.snapshotIndex][ship.id.index].orientation = ship.orientation;
 		}
-		client.snapshotIndex = ++client.snapshotIndex % 128;
 	}
 
 	/**
