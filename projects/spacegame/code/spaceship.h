@@ -153,7 +153,8 @@ namespace ShipManager {
     
     // Shoot bullet
     std::pair<unsigned, unsigned> ShootBullet(World& state, const SpaceShip& spaceShip);
-    void                          ShootBullet(const glm::vec3& pos, const glm::vec3& dir, const float velocity);
+    // The index is used to snap a bullet to it's correct position due to lag and input prediction
+    void                          ShootBullet(const glm::vec3& pos, const glm::vec3& dir, const float velocity, int index = -1);
 
     std::vector<Bullet>& GetProjectiles();
 

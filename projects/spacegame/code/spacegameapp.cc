@@ -54,7 +54,7 @@ SpaceGameApp::Open()
 {
 	App::Open();
 	this->window = new Display::Window;
-    this->window->SetSize(2560, 1440);
+    this->window->SetSize(1920/2, 1080);
 
     if (this->window->Open())
 	{
@@ -270,6 +270,21 @@ SpaceGameApp::RenderUI()
         int index = Game::ShipManager::GetShipIndexForClientInput();
         if (ImGui::InputInt("Ship To Control", (int*)&index))
             Game::ShipManager::SetShipForClientInput(std::clamp(index, 0, 100));
+
+        Core::CVar* r_show_snapshots = Core::CVarGet("r_show_snapshots");
+        int showSnapshots = Core::CVarReadInt(r_show_snapshots);
+        if (ImGui::Checkbox("Show all snapshots", (bool*)&showSnapshots))
+            Core::CVarWriteInt(r_show_snapshots, showSnapshots);
+
+        Core::CVar* r_show_latest_only = Core::CVarGet("r_show_latest_only");
+        int showLatestOnly = Core::CVarReadInt(r_show_latest_only);
+        if (ImGui::Checkbox("Show most recent snapshot", (bool*)&showLatestOnly))
+            Core::CVarWriteInt(r_show_latest_only, showLatestOnly);
+
+        Core::CVar* r_show_server_snapshot = Core::CVarGet("r_show_server_snapshot");
+        int showServerSnapshot = Core::CVarReadInt(r_show_server_snapshot);
+        if (ImGui::Checkbox("Show most recent server snapshot", (bool*)&showServerSnapshot))
+            Core::CVarWriteInt(r_show_server_snapshot, showServerSnapshot);
 
          ImGui::Separator();
 

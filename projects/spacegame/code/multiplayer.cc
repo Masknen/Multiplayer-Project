@@ -240,10 +240,6 @@ namespace Net {
 		}
 	}
 
-	/**
-	* ------------------------------------------------------------------------------------------------
-	*/
-
 	void ClientReceive() {
 		while(client.host != nullptr && enet_host_service(client.host, &client.event, 0) > 0) {
 			switch (client.event.type) {
@@ -312,10 +308,6 @@ namespace Net {
 		Connect();
 	}
 
-	/**
-	* ------------------------------------------------------------------------------------------------
-	*/
-
 	void StopServer() {
 		if (server.host == nullptr) return;
 		enet_host_destroy(server.host);
@@ -345,10 +337,6 @@ namespace Net {
 
 		printf("%s: Started\n", "Client");
 	}
-
-	/**
-	* ------------------------------------------------------------------------------------------------
-	*/
 
 	void StopClient() {
 		if (client.host == nullptr) return;
@@ -591,7 +579,7 @@ namespace Net {
 			auto packet = CreateENetPacket(message);
 			enet_host_broadcast(server.host, 0, packet);
 			
-			if (server.snapshots[server.snapshotIndex][ship.id.index].shotABullet) { // Sends the postion and direction of the ship that fired the bullets
+			if (server.snapshots[server.snapshotIndex][ship.id.index].shotABullet) { // Sends the position and direction of the ship that fired the bullets
 				{
 				glm::vec3 pos = world.projectiles[server.latestShipInput[ship.id.index].shootBulletsIndex.first].position;
 				glm::vec3 dir = world.projectiles[server.latestShipInput[ship.id.index].shootBulletsIndex.first].direction;
@@ -623,7 +611,8 @@ namespace Net {
 		// Skips old messages
 		if (msg.timeStamp < server.latestShipInput[((Game::SpaceId)CID->id).index].timeStamp) return;
 
-		if (server.latestShipInput[((Game::SpaceId)CID->id).index].Shoot || server.timeStamp - wantShoot[((Game::SpaceId)CID->id).index].first < 12) // 64 = 1.0s
+		// Delays when each bullet gets shot so a laser bullet doesnt become a laser beam
+		if (server.latestShipInput[((Game::SpaceId)CID->id).index].Shoot || server.timeStamp - wantShoot[((Game::SpaceId)CID->id).index].first < (1.0/timeStep)/5.0) // 64 = 1.0s
 			wantShoot[((Game::SpaceId)CID->id).index].second = false;
 		else
 			wantShoot[((Game::SpaceId)CID->id).index].second = wantShoot[((Game::SpaceId)CID->id).index].second ? true : CID->Shoot;

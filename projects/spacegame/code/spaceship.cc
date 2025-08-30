@@ -1,6 +1,7 @@
 #include "config.h"
 #include "spaceship.h"
 #include "multiplayer.h"
+#include "core/cvar.h"
 
 #include "core/random.h"
 #include "render/cameramanager.h"
@@ -262,12 +263,11 @@ void InputPrediction(SpaceShip& ship, float dt) {
 	};
 
 	//TODO
-    //{ // Shoot bullet
-    //    if (shipInput.Shoot) {
-	//        currentSnapshot[ship.id.index].shotABullet = true;
-    //        shipInput.shootBulletsIndex = ShootBullet(world, ship);
-    //    }
-    //}
+    { // Shoot bullet
+        if (shipInput.Shoot) {
+            //ShipManager::ShootBullet(ship.position, ship.transform[2], 25);
+        }
+    }
 
 
     if (shipInput.Forward) {
@@ -314,10 +314,11 @@ void InputPrediction(SpaceShip& ship, float dt) {
     // The clients time stamp when it recieved a packet from the server
     int ReceivedTimeStamp = latestPositions.clientTimeStamp;
 
-    if ((currentTimeStamp - ReceivedTimeStamp) < 1 && dst > 0.5f || dst > 1.5f){
-	    ship.position =  mix(ship.position, latestPositions.position, dt*10.0f);
+    if ((currentTimeStamp - ReceivedTimeStamp) < 2){
+	    ship.position =  mix(ship.position, latestPositions.position, dt*2.0f*dst);
     }
-    if ((currentTimeStamp - ReceivedTimeStamp) < 1 && dot(latestPositions.orientation, ship.orientation) < 1.0f) ship.orientation = slerp(ship.orientation, latestPositions.orientation, dt*10.0f);
+    if ((currentTimeStamp - ReceivedTimeStamp) < 2 && dot(latestPositions.orientation, ship.orientation) < 1.0f)
+        ship.orientation = slerp(ship.orientation, latestPositions.orientation, dt*1.0f);
 }
 
 /**
@@ -419,9 +420,9 @@ void ShipManager::Render() {
     for (const auto& ship : state.spaceShips) {
         if (!ship.active) continue;
         RenderDevice::Draw(shipModel, ship.transform);
-        char pos[255];
-        sprintf(pos, "%f %f %f", ship.position.x, ship.position.y, ship.position.z);
-        Debug::DrawDebugText(pos, ship.position + (vec3)ship.transform[1], {1,1,1,1});
+        //char pos[255];
+        //sprintf(pos, "%f %f %f", ship.position.x, ship.position.y, ship.position.z);
+        //Debug::DrawDebugText(pos, ship.position + (vec3)ship.transform[1], {1,1,1,1});
     }
 
     // - Bullet ---------------------------------------------------------------------------------------------
@@ -442,16 +443,33 @@ void ShipManager::Render() {
         Debug::DrawLine(spawnPoints[i] - vec3(0.0f, 0.0f, 1.0f), spawnPoints[i] + vec3(0.0f, 0.0f, 1.0f), 1, {0,0,1,1}, {0,0,1,1});
     }
 
-    //for (const auto& snapshot : Net::GetClientSnapshot()) {
-	   // for (const auto& shipSnapshot : snapshot) {
-		  //  Debug::DrawBox(shipSnapshot.position, shipSnapshot.orientation, 1, {1,1,1,1}, Debug::WireFrame);
-	   // }
-    //}
-    for (auto& ship : state.spaceShips) {
-	    if (!ship.active) continue;
-		Debug::DrawBox(Net::GetLatestPositions()[ship.id.index].position, Net::GetLatestPositions()[ship.id.index].orientation, 1, {1,0,0,1}, Debug::WireFrame);
+    char val = '0';
+    auto r_show_snapshots = Core::CVarCreate({ "r_show_snapshots", &val, Core::CVar_Int, nullptr});
+    bool showSnapshots = (bool)Core::CVarReadInt(r_show_snapshots);
+    if (showSnapshots) {
+        for (const auto& snapshot : Net::GetClientSnapshot()) {
+            for (const auto& shipSnapshot : snapshot) {
+                Debug::DrawBox(shipSnapshot.position, shipSnapshot.orientation, 1, { 1,1,1,1 }, Debug::WireFrame);
+            }
+        }
+    }
+    auto r_show_latest_only = Core::CVarCreate({ "r_show_latest_only", &val, Core::CVar_Int, nullptr });
+    bool showLatestOnly = (bool)Core::CVarReadInt(r_show_latest_only);
+    if (showLatestOnly) {
+        for (auto& ship : state.spaceShips) {
+            if (!ship.active) continue;
+            Debug::DrawBox(Net::GetLatestPositions()[ship.id.index].position, Net::GetLatestPositions()[ship.id.index].orientation, 1, { 1,0,0,1 }, Debug::WireFrame);
+        }
     }
 
+    auto r_show_server_snapshot = Core::CVarCreate({ "r_show_server_snapshot", &val, Core::CVar_Int, nullptr });
+    bool showServerSnapshot = (bool)Core::CVarReadInt(r_show_latest_only);
+    if (showServerSnapshot) {
+        for (const auto& snapshot : Net::GetServerCurrentSnapshot()) {
+            Debug::DrawBox(snapshot.position, snapshot.orientation, 1, { 0,0,1,1 }, Debug::WireFrame);
+        }
+    }
+    
 }
 
 /**
@@ -554,14 +572,20 @@ std::pair<unsigned, unsigned> ShipManager::ShootBullet(World& world, const Space
     return pair;
 }
 
-void ShipManager::ShootBullet(const glm::vec3& pos, const glm::vec3& dir, const float velocity) {
-    for (auto& bullet : state.projectiles) {
-        if (bullet.direction != glm::vec3(0)) continue;
+void ShipManager::ShootBullet(const glm::vec3& pos, const glm::vec3& dir, const float velocity, int index) {
+    if (index == -1) {
+        for (auto& bullet : state.projectiles) {
+            if (bullet.direction != glm::vec3(0)) continue;
 
-        bullet.position = pos;
-        bullet.direction = dir;
-        bullet.velocity = velocity;
-        break;
+            bullet.position = pos;
+            bullet.direction = dir;
+            bullet.velocity = velocity;
+            break;
+        }
+    } else {
+        state.projectiles[index].position = pos;
+        state.projectiles[index].direction = dir;
+        state.projectiles[index].velocity = velocity;
     }
 }
 
